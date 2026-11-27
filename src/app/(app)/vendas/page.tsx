@@ -1,7 +1,7 @@
 import { count, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { fmtDateTime, PAYMENT_LABELS, saleCode } from "@/lib/labels";
+import { fmtDateTime, paymentLabel, saleCode } from "@/lib/labels";
 import { salesWhere } from "@/lib/report-filters";
 import { brl } from "@/lib/utils";
 import { ExportMenu } from "@/components/export-button";
@@ -44,13 +44,13 @@ export default async function VendasPage({ searchParams }: { searchParams: Promi
     const its = itemsBySale.get(s.id) ?? [];
     const vm: SaleVM = {
       id: s.id, code: saleCode(s.saleNumber), date: fmtDateTime(s.createdAt), status: s.status,
-      method: s.paymentMethod ? PAYMENT_LABELS[s.paymentMethod] : "Sem pagamento (bonificação)",
+      method: paymentLabel(s.paymentMethod, its.map((x) => x.i)),
       subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total),
       received: s.amountReceived === null ? null : Number(s.amountReceived),
       change: s.changeAmount === null ? null : Number(s.changeAmount),
       user: uname ?? "—", canceledAt: s.canceledAt ? fmtDateTime(s.canceledAt) : null, cancelReason: s.cancelReason,
       canCancel: user.role === "ADMIN" && cashStatus === "OPEN",
-      items: its.map(({ i, name }) => ({ name, qty: Number(i.quantity), original: Number(i.originalUnitPrice), applied: Number(i.appliedUnitPrice), total: Number(i.total), isBonus: i.isBonus })),
+      items: its.map(({ i, name }) => ({ name, qty: Number(i.quantity), original: Number(i.originalUnitPrice), applied: Number(i.appliedUnitPrice), total: Number(i.total), isBonus: i.isBonus, isTasting: i.isTasting })),
     };
     return vm;
   });
@@ -86,7 +86,7 @@ export default async function VendasPage({ searchParams }: { searchParams: Promi
               <tr key={v.id} className={v.status === "CANCELED" ? "text-stone-400" : ""}>
                 <td className="whitespace-nowrap px-4 py-3 font-medium">{v.code}</td>
                 <td className="whitespace-nowrap px-4 py-3">{v.date}</td>
-                <td className="max-w-xs truncate px-4 py-3">{v.items.map((i) => `${i.qty}× ${i.name}${i.isBonus ? " (brinde)" : ""}`).join(", ")}</td>
+                <td className="max-w-xs truncate px-4 py-3">{v.items.map((i) => `${i.qty}× ${i.name}${i.isBonus ? " (brinde)" : i.isTasting ? " (degustação)" : ""}`).join(", ")}</td>
                 <td className="px-4 py-3 text-right tabular-nums">{v.items.reduce((s, i) => s + i.qty, 0)}</td>
                 <td className="px-4 py-3 text-right tabular-nums">{brl(v.total)}</td>
                 <td className="px-4 py-3">{v.method}</td>

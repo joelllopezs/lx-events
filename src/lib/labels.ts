@@ -27,6 +27,13 @@ export const MOVEMENT_LABELS: Record<string, string> = {
   INVOICE_IN: "Entrada por NF-e",
   SALE_OUT: "Saída por venda",
   BONUS_OUT: "Saída por bonificação",
+  TASTING_OUT: "Saída por degustação",
   ADJUSTMENT: "Ajuste",
   SALE_CANCEL: "Estorno de venda",
 };
+
+/** Texto da forma de pagamento; venda sem pagamento é bonificação ou degustação (venda inteira). */
+export function paymentLabel(method: string | null, items: { isTasting: boolean }[]) {
+  if (method) return PAYMENT_LABELS[method];
+  return items.length > 0 && items.every((i) => i.isTasting) ? "Sem pagamento (degustação)" : "Sem pagamento (bonificação)";
+}

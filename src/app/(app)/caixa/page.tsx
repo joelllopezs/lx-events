@@ -52,6 +52,7 @@ export default async function CaixaPage() {
             <Stat label="Débito" value={brl(summary.debit)} />
             <Stat label="Faturamento" value={brl(summary.revenue)} hint={`${summary.salesCount} vendas · ${summary.canceledCount} canceladas`} />
             <Stat label="Bonificações" value={`${summary.bonusQty} un.`} hint={`Referência: ${brl(summary.bonusRef)} (fora do faturamento)`} />
+            <Stat label="Degustações" value={`${summary.tastingQty} un.`} hint={`Referência: ${brl(summary.tastingRef)} (fora do faturamento)`} />
             <Stat label="Estornos em dinheiro" value={brl(summary.cashRefunds)} />
             <Stat label="Dinheiro esperado" value={brl(summary.expected)} hint="Inicial + dinheiro recebido − estornos" />
           </div>

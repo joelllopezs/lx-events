@@ -2,15 +2,23 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Banknote, CheckCircle2, CreditCard, Gift, Minus, Plus, QrCode, Search, ShoppingCart, Trash2, Landmark } from "lucide-react";
+import { Banknote, CheckCircle2, CreditCard, Gift, Minus, Plus, QrCode, Search, ShoppingCart, Trash2, Landmark, Utensils } from "lucide-react";
 import { Modal, toast } from "@/components/ui";
 import { cn, brl } from "@/lib/utils";
 import { parseDecimal, round } from "@/lib/num";
 import { createSaleAction, type SaleResult } from "./actions";
 
 export type ProductVM = { id: string; name: string; price: number; stock: number; unit: string; categoryId: string | null; imageUrl: string | null };
-type Line = { productId: string; qty: number; bonus: boolean };
+type Line = { productId: string; qty: number };
 type Method = "CASH" | "PIX" | "CREDIT" | "DEBIT";
+// Bonificação e degustação valem para a venda inteira e são escolhidas junto da forma de pagamento
+type FreeMode = "BONUS" | "TASTING";
+type Choice = Method | FreeMode;
+
+const FREE_MODES: { id: FreeMode; label: string; icon: typeof Gift; hint: string }[] = [
+  { id: "BONUS", label: "Bonificar", icon: Gift, hint: "Bonificação: nada a receber; o estoque é baixado e o valor de referência fica fora do faturamento." },
+  { id: "TASTING", label: "Degustação", icon: Utensils, hint: "Degustação: nada a receber; o estoque é baixado como degustação e fica fora do faturamento." },
+];
 
 const METHODS: { id: Method; label: string; icon: typeof Banknote }[] = [
   { id: "CASH", label: "Dinheiro", icon: Banknote },
@@ -32,11 +40,11 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
   const [discountText, setDiscountText] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
-  const [method, setMethod] = useState<Method | null>(null);
+  const [method, setMethod] = useState<Choice | null>(null);
   const [receivedText, setReceivedText] = useState("");
   const [error, setError] = useState("");
   const [saleKey, setSaleKey] = useState(newKey);
-  const [done, setDone] = useState<SaleResult | null>(null);
+  const [done, setDone] = useState<(SaleResult & { mode: "NORMAL" | FreeMode }) | null>(null);
   const [pending, start] = useTransition();
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
@@ -52,9 +60,9 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
   function add(p: ProductVM) {
     if (!canAdd(p)) return toast(`Sem estoque de ${p.name}.`, "error");
     setLines((ls) => {
-      const i = ls.findIndex((l) => l.productId === p.id && !l.bonus);
+      const i = ls.findIndex((l) => l.productId === p.id);
       if (i >= 0) return ls.map((l, k) => (k === i ? { ...l, qty: l.qty + 1 } : l));
-      return [...ls, { productId: p.id, qty: 1, bonus: false }];
+      return [...ls, { productId: p.id, qty: 1 }];
     });
   }
 
@@ -65,27 +73,18 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
     setLines((ls) => ls.flatMap((x, k) => (k !== idx ? [x] : x.qty + delta <= 0 ? [] : [{ ...x, qty: x.qty + delta }])));
   }
 
-  function toggleBonus(idx: number) {
-    setLines((ls) => {
-      const cur = ls[idx];
-      const target = !cur.bonus;
-      const other = ls.findIndex((x, k) => k !== idx && x.productId === cur.productId && x.bonus === target);
-      if (other >= 0) return ls.filter((_, k) => k !== idx).map((x, k2, arr) => (arr[k2] === ls[other] ? { ...x, qty: x.qty + cur.qty } : x));
-      return ls.map((x, k) => (k === idx ? { ...x, bonus: target } : x));
-    });
-  }
-
-  const subtotal = round(lines.reduce((s, l) => s + (l.bonus ? 0 : byId.get(l.productId)!.price * l.qty), 0));
-  const referenceBonus = round(lines.reduce((s, l) => s + (l.bonus ? byId.get(l.productId)!.price * l.qty : 0), 0));
+  const subtotal = round(lines.reduce((s, l) => s + byId.get(l.productId)!.price * l.qty, 0));
   const discountRaw = allowDiscount ? parseDecimal(discountText) : 0;
   const discount = Number.isFinite(discountRaw) ? Math.min(Math.max(discountRaw, 0), subtotal) : 0;
-  const total = round(subtotal - discount);
+  const freeMode: FreeMode | null = method === "BONUS" || method === "TASTING" ? method : null;
+  // Bonificação/degustação: total cobrado é zero e o desconto não se aplica
+  const total = freeMode ? 0 : round(subtotal - discount);
   const count = lines.reduce((s, l) => s + l.qty, 0);
 
   const received = parseDecimal(receivedText);
   const change = method === "CASH" && Number.isFinite(received) ? round(received - total) : 0;
   const needsPayment = total > 0;
-  const canConfirm = !pending && (!needsPayment || (method !== null && (method !== "CASH" || (Number.isFinite(received) && received >= total))));
+  const canConfirm = !pending && (freeMode !== null || !needsPayment || (method !== null && (method !== "CASH" || (Number.isFinite(received) && received >= total))));
 
   function openPayment() {
     setError("");
@@ -101,14 +100,15 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
     start(async () => {
       const r = await createSaleAction({
         idempotencyKey: saleKey,
-        items: lines.map((l) => ({ productId: l.productId, quantity: l.qty, isBonus: l.bonus })),
-        discount,
-        paymentMethod: needsPayment ? method : null,
-        amountReceived: needsPayment && method === "CASH" ? received : null,
+        items: lines.map((l) => ({ productId: l.productId, quantity: l.qty })),
+        saleMode: freeMode ?? "NORMAL",
+        discount: freeMode ? 0 : discount,
+        paymentMethod: !freeMode && needsPayment ? (method as Method) : null,
+        amountReceived: !freeMode && needsPayment && method === "CASH" ? received : null,
       });
       if (!r.ok) return setError(r.error);
       setPayOpen(false);
-      setDone(r.data!);
+      setDone({ ...r.data!, mode: freeMode ?? "NORMAL" });
       setLines([]);
       setDiscountText("");
       setSaleKey(newKey());
@@ -123,17 +123,13 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
         {lines.map((l, idx) => {
           const p = byId.get(l.productId)!;
           return (
-            <div key={`${l.productId}-${l.bonus}`} className={cn("rounded-lg border p-3", l.bonus ? "border-amber-300 bg-amber-50" : "border-stone-200")}>
+            <div key={l.productId} className="rounded-lg border border-stone-200 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{p.name}</p>
-                  {l.bonus ? (
-                    <p className="text-xs text-amber-800">Bonificação · ref. <s>{brl(p.price)}</s> → {brl(0)}</p>
-                  ) : (
-                    <p className="text-xs text-stone-500">{brl(p.price)} cada</p>
-                  )}
+                  <p className="text-xs text-stone-500">{brl(p.price)} cada</p>
                 </div>
-                <p className="text-sm font-semibold tabular-nums">{brl(l.bonus ? 0 : p.price * l.qty)}</p>
+                <p className="text-sm font-semibold tabular-nums">{brl(p.price * l.qty)}</p>
               </div>
               <div className="mt-2 flex items-center justify-between">
                 <div className="flex items-center gap-1">
@@ -142,11 +138,6 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
                   <button aria-label="Aumentar" className="rounded-md border border-stone-300 p-1.5 hover:bg-stone-100" onClick={() => changeQty(idx, 1)}><Plus className="h-4 w-4" /></button>
                 </div>
                 <div className="flex items-center gap-1">
-                  {canBonus && (
-                    <button onClick={() => toggleBonus(idx)} className={cn("flex items-center gap-1 rounded-md border px-2 py-1.5 text-xs", l.bonus ? "border-amber-400 bg-amber-100 text-amber-900" : "border-stone-300 hover:bg-stone-100")}>
-                      <Gift className="h-3.5 w-3.5" /> {l.bonus ? "Bonificado" : "Bonificar"}
-                    </button>
-                  )}
                   <button aria-label="Remover item" className="rounded-md p-1.5 text-red-600 hover:bg-red-50" onClick={() => setLines((ls) => ls.filter((_, k) => k !== idx))}><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
@@ -157,14 +148,13 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
 
       <div className="mt-3 space-y-1.5 border-t border-stone-200 pt-3 text-sm">
         <div className="flex justify-between"><span className="text-stone-500">Subtotal</span><span className="tabular-nums">{brl(subtotal)}</span></div>
-        {referenceBonus > 0 && <div className="flex justify-between text-amber-800"><span>Bonificações (referência)</span><span className="tabular-nums">{brl(referenceBonus)}</span></div>}
         {allowDiscount && (
           <div className="flex items-center justify-between gap-3">
             <label htmlFor="disc" className="text-stone-500">Desconto (R$)</label>
             <input id="disc" inputMode="decimal" className="input w-28 py-1.5 text-right" value={discountText} onChange={(e) => setDiscountText(e.target.value)} placeholder="0,00" />
           </div>
         )}
-        <div className="flex justify-between pt-1 text-lg font-semibold"><span>Total</span><span className="tabular-nums">{brl(total)}</span></div>
+        <div className="flex justify-between pt-1 text-lg font-semibold"><span>Total</span><span className="tabular-nums">{brl(round(subtotal - discount))}</span></div>
         <button className="btn-primary mt-2 w-full py-3 text-base" disabled={lines.length === 0} onClick={openPayment}>Finalizar venda</button>
         {lines.length > 0 && <button className="w-full py-1 text-xs text-stone-500 hover:underline" onClick={() => setLines([])}>Limpar carrinho</button>}
       </div>
@@ -208,20 +198,21 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
 
       <button onClick={() => setCartOpen(true)} className="btn-primary fixed inset-x-4 bottom-4 z-30 justify-between py-3.5 shadow-lg lg:hidden">
         <span className="flex items-center gap-2"><ShoppingCart className="h-5 w-5" /> Carrinho ({count})</span>
-        <span className="tabular-nums">{brl(total)}</span>
+        <span className="tabular-nums">{brl(round(subtotal - discount))}</span>
       </button>
       <Modal open={cartOpen} onClose={() => setCartOpen(false)} title="Carrinho"><div className="h-[70dvh]">{cart}</div></Modal>
 
       <Modal open={payOpen} onClose={() => !pending && setPayOpen(false)} title="Finalizar venda">
         <div className="space-y-4">
           <div className="rounded-xl bg-espresso-soft p-4 text-center">
-            <p className="text-sm text-stone-600">Total a pagar</p>
+            <p className="text-sm text-stone-600">{freeMode ? (freeMode === "BONUS" ? "Bonificação" : "Degustação") : "Total a pagar"}</p>
             <p className="text-3xl font-semibold tabular-nums text-espresso-dark">{brl(total)}</p>
           </div>
 
-          {!needsPayment ? (
-            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Venda somente com bonificações: nada a receber. O estoque será baixado normalmente.</p>
-          ) : (
+          {!needsPayment && !freeMode && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Venda sem valor a receber. O estoque será baixado normalmente.</p>
+          )}
+          {(needsPayment || freeMode) && (
             <>
               <div className="grid grid-cols-2 gap-2">
                 {METHODS.map(({ id, label, icon: Icon }) => (
@@ -229,7 +220,19 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
                     <Icon className="h-5 w-5" /> {label}
                   </button>
                 ))}
+                {canBonus && FREE_MODES.map(({ id, label, icon: Icon }) => (
+                  <button key={id} onClick={() => setMethod(id)} className={cn("flex items-center justify-center gap-2 rounded-xl border py-3 text-sm font-medium", method === id ? "border-amber-600 bg-amber-600 text-white" : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100")}>
+                    <Icon className="h-5 w-5" /> {label}
+                  </button>
+                ))}
               </div>
+
+              {freeMode && (
+                <div className="space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  <p>{FREE_MODES.find((m) => m.id === freeMode)!.hint}</p>
+                  <p className="font-medium">Valor de referência: {brl(subtotal)}</p>
+                </div>
+              )}
 
               {method === "CASH" && (
                 <div className="space-y-2">
@@ -260,11 +263,11 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
         </div>
       </Modal>
 
-      <Modal open={!!done} onClose={() => setDone(null)} title="Venda realizada">
+      <Modal open={!!done} onClose={() => setDone(null)} title={done?.mode === "BONUS" ? "Bonificação registrada" : done?.mode === "TASTING" ? "Degustação registrada" : "Venda realizada"}>
         {done && (
           <div className="space-y-4 text-center">
             <CheckCircle2 className="mx-auto h-14 w-14 text-green-600" />
-            <p className="text-sm text-stone-500">Venda <b className="text-ink">#{String(done.saleNumber).padStart(6, "0")}</b></p>
+            <p className="text-sm text-stone-500">{done.mode === "BONUS" ? "Bonificação" : done.mode === "TASTING" ? "Degustação" : "Venda"} <b className="text-ink">#{String(done.saleNumber).padStart(6, "0")}</b></p>
             <p className="text-3xl font-semibold tabular-nums">{brl(done.total)}</p>
             {done.change !== null && done.change > 0 && (
               <p className="rounded-xl bg-green-50 py-3 text-lg font-semibold text-green-800">Troco: {brl(done.change)}</p>

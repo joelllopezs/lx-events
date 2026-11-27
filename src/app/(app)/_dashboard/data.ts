@@ -106,7 +106,7 @@ export async function getDashboard(user: SessionUser, key: PeriodKey) {
       .from(I)
       .innerJoin(S, eq(I.saleId, S.id))
       .innerJoin(P, eq(I.productId, P.id))
-      .where(and(cur, eq(I.isBonus, false)))
+      .where(and(cur, eq(I.isBonus, false), eq(I.isTasting, false)))
       .groupBy(P.id, P.name)
       .orderBy(desc(sql`sum(${I.total})`))
       .limit(6),
@@ -116,7 +116,7 @@ export async function getDashboard(user: SessionUser, key: PeriodKey) {
       .innerJoin(S, eq(I.saleId, S.id))
       .innerJoin(P, eq(I.productId, P.id))
       .leftJoin(C, eq(P.categoryId, C.id))
-      .where(and(cur, eq(I.isBonus, false)))
+      .where(and(cur, eq(I.isBonus, false), eq(I.isTasting, false)))
       .groupBy(C.name)
       .orderBy(desc(sql`sum(${I.total})`))
       .limit(6),

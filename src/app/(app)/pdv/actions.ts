@@ -42,10 +42,11 @@ const saleSchema = z.object({
       z.object({
         productId: z.string().uuid(),
         quantity: z.number().positive().max(9999),
-        isBonus: z.boolean(),
       }),
     )
     .min(1, "O carrinho está vazio."),
+  // Bonificação e degustação valem para a venda inteira (escolhidas junto da forma de pagamento)
+  saleMode: z.enum(["NORMAL", "BONUS", "TASTING"]).default("NORMAL"),
   discount: z.number().min(0).default(0),
   paymentMethod: z.enum(["CASH", "PIX", "CREDIT", "DEBIT"]).nullable(),
   amountReceived: z.number().min(0).nullable().optional(),
@@ -70,26 +71,31 @@ export async function createSaleAction(input: unknown): Promise<ActionResult<Sal
       const [dbUser] = await tx.select().from(schema.users).where(eq(schema.users.id, user.id));
       if (!dbUser || !dbUser.active) throw new AppError("Usuário inativo.");
       const canBonus = dbUser.role === "ADMIN" || dbUser.canGiveBonus;
-      if (d.items.some((i) => i.isBonus) && !canBonus) throw new AppError("Você não tem permissão para bonificar produtos.");
+      if (d.saleMode !== "NORMAL" && !canBonus) {
+        throw new AppError(`Você não tem permissão para registrar ${d.saleMode === "BONUS" ? "bonificação" : "degustação"}.`);
+      }
+      const isBonus = d.saleMode === "BONUS";
+      const isTasting = d.saleMode === "TASTING";
 
       const [cash] = await tx.select().from(schema.cashRegisters).where(eq(schema.cashRegisters.status, "OPEN"));
       if (!cash) throw new AppError("Não há caixa aberto. Abra o caixa para vender.");
 
       // Ordena por produto para evitar deadlock entre vendas simultâneas
-      const items = [...d.items].sort((a, b) => a.productId.localeCompare(b.productId) || Number(a.isBonus) - Number(b.isBonus));
+      const items = [...d.items].sort((a, b) => a.productId.localeCompare(b.productId));
 
-      const lines: { productId: string; name: string; qty: number; original: number; applied: number; total: number; isBonus: boolean }[] = [];
+      const lines: { productId: string; name: string; qty: number; original: number; applied: number; total: number }[] = [];
       for (const it of items) {
         const [p] = await tx.select().from(schema.products).where(eq(schema.products.id, it.productId));
         if (!p) throw new AppError("Produto não encontrado.");
         if (!p.active) throw new AppError(`"${p.name}" está inativo e não pode ser vendido.`);
         const original = Number(p.salePrice);
-        const applied = it.isBonus ? 0 : original;
-        lines.push({ productId: p.id, name: p.name, qty: it.quantity, original, applied, total: round(applied * it.quantity), isBonus: it.isBonus });
+        const applied = d.saleMode === "NORMAL" ? original : 0;
+        lines.push({ productId: p.id, name: p.name, qty: it.quantity, original, applied, total: round(applied * it.quantity) });
       }
 
       const subtotal = round(lines.reduce((s, l) => s + l.total, 0));
       let discount = round(d.discount);
+      if (d.saleMode !== "NORMAL" && discount > 0) throw new AppError("Bonificação e degustação não aceitam desconto.");
       if (discount > 0) {
         if ((await getSetting(tx, "allow_discount")) !== "true") throw new AppError("Desconto não está habilitado.");
         if (discount > subtotal) throw new AppError("O desconto não pode ser maior que o subtotal.");
@@ -107,7 +113,7 @@ export async function createSaleAction(input: unknown): Promise<ActionResult<Sal
           change = round(received - total);
         }
       } else {
-        method = null; // venda só com bonificações: nada a receber
+        method = null; // bonificação/degustação: nada a receber
       }
 
       const [sale] = await tx
@@ -133,22 +139,23 @@ export async function createSaleAction(input: unknown): Promise<ActionResult<Sal
           originalUnitPrice: l.original.toFixed(2),
           appliedUnitPrice: l.applied.toFixed(2),
           total: l.total.toFixed(2),
-          isBonus: l.isBonus,
+          isBonus,
+          isTasting,
         })),
       );
 
       for (const l of lines) {
         await applyMovement(tx, {
           productId: l.productId,
-          type: l.isBonus ? "BONUS_OUT" : "SALE_OUT",
+          type: isBonus ? "BONUS_OUT" : isTasting ? "TASTING_OUT" : "SALE_OUT",
           delta: -l.qty,
           userId: user.id,
           referenceId: sale.id,
-          notes: `${l.isBonus ? "Bonificação" : "Venda"} #${sale.saleNumber}`,
+          notes: `${isBonus ? "Bonificação" : isTasting ? "Degustação" : "Venda"} #${sale.saleNumber}`,
         });
       }
 
-      await audit(user.id, "SALE_CREATE", "sale", sale.id, { number: sale.saleNumber, total, method });
+      await audit(user.id, "SALE_CREATE", "sale", sale.id, { number: sale.saleNumber, total, method, mode: d.saleMode });
       return { id: sale.id, saleNumber: sale.saleNumber, total, change, duplicate: false } satisfies SaleResult;
     });
 

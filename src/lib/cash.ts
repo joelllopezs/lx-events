@@ -9,6 +9,7 @@ export type CashSummary = {
   cash: number; pix: number; credit: number; debit: number;
   revenue: number; salesCount: number; canceledCount: number;
   bonusQty: number; bonusRef: number;
+  tastingQty: number; tastingRef: number;
   cashGross: number; cashRefunds: number; expected: number;
 };
 
@@ -51,12 +52,22 @@ export async function cashSummary(executor: Tx | typeof db, cashId: string, open
     .innerJoin(s, eq(schema.saleItems.saleId, s.id))
     .where(sql`${s.cashRegisterId} = ${cashId} AND ${s.status} = 'COMPLETED' AND ${schema.saleItems.isBonus}`);
 
+  const [t] = await executor
+    .select({
+      qty: sql<string>`coalesce(sum(${schema.saleItems.quantity}), 0)`,
+      ref: sql<string>`coalesce(sum(${schema.saleItems.quantity} * ${schema.saleItems.originalUnitPrice}), 0)`,
+    })
+    .from(schema.saleItems)
+    .innerJoin(s, eq(schema.saleItems.saleId, s.id))
+    .where(sql`${s.cashRegisterId} = ${cashId} AND ${s.status} = 'COMPLETED' AND ${schema.saleItems.isTasting}`);
+
   const revenue = round(by.CASH + by.PIX + by.CREDIT + by.DEBIT);
   return {
     opening,
     cash: round(by.CASH), pix: round(by.PIX), credit: round(by.CREDIT), debit: round(by.DEBIT),
     revenue, salesCount, canceledCount,
     bonusQty: Number(b.qty), bonusRef: round(Number(b.ref)),
+    tastingQty: Number(t.qty), tastingRef: round(Number(t.ref)),
     cashGross: round(cashGross), cashRefunds: round(cashRefunds),
     expected: round(opening + cashGross - cashRefunds),
   };

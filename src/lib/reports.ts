@@ -2,7 +2,7 @@ import "server-only";
 import { desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Table } from "./export";
-import { MOVEMENT_LABELS, PAYMENT_LABELS, saleCode } from "./labels";
+import { MOVEMENT_LABELS, paymentLabel, saleCode } from "./labels";
 import { bonusWhere, movementsWhere, productsWhere, salesWhere, stockWhere } from "./report-filters";
 import { round } from "./num";
 import type { CashSummary } from "./cash";
@@ -20,7 +20,6 @@ export type ReportDef = {
 };
 
 const n = (v: string | number | null | undefined) => Number(v ?? 0);
-const method = (m: string | null) => (m ? PAYMENT_LABELS[m] : "Sem pagamento (bonificação)");
 
 export const REPORTS: Record<string, ReportDef> = {
   /* ---------- Vendas (uma linha por venda) ---------- */
@@ -61,8 +60,8 @@ export const REPORTS: Record<string, ReportDef> = {
           const its = bySale.get(s.id) ?? [];
           return [
             saleCode(s.saleNumber), s.createdAt, s.status === "CANCELED" ? "Cancelada" : "Concluída",
-            method(s.paymentMethod),
-            its.map(({ i, name }) => `${n(i.quantity)}× ${name}${i.isBonus ? " (brinde)" : ""}`).join(", "),
+            paymentLabel(s.paymentMethod, its.map((x) => x.i)),
+            its.map(({ i, name }) => `${n(i.quantity)}× ${name}${i.isBonus ? " (brinde)" : i.isTasting ? " (degustação)" : ""}`).join(", "),
             its.reduce((t, { i }) => t + n(i.quantity), 0),
             n(s.subtotal), n(s.discount), n(s.total),
             s.amountReceived === null ? null : n(s.amountReceived),
@@ -96,12 +95,12 @@ export const REPORTS: Record<string, ReportDef> = {
           { h: "Código da venda", w: 15 }, { h: "Data e hora", t: "date" }, { h: "Situação", w: 12 },
           { h: "Pagamento", w: 22 }, { h: "Produto", w: 34 }, { h: "SKU", w: 14 },
           { h: "Qtd.", t: "qty" }, { h: "Preço de referência", t: "money" }, { h: "Preço cobrado", t: "money" },
-          { h: "Total", t: "money" }, { h: "Bonificação", w: 12 }, { h: "Responsável" },
+          { h: "Total", t: "money" }, { h: "Bonificação", w: 12 }, { h: "Degustação", w: 12 }, { h: "Responsável" },
         ],
         rows: rows.map(({ i, s, product, sku, user: u }) => [
           saleCode(s.saleNumber), s.createdAt, s.status === "CANCELED" ? "Cancelada" : "Concluída",
-          method(s.paymentMethod), product, sku, n(i.quantity), n(i.originalUnitPrice), n(i.appliedUnitPrice),
-          n(i.total), i.isBonus ? "Sim" : "Não", u ?? "—",
+          paymentLabel(s.paymentMethod, [i]), product, sku, n(i.quantity), n(i.originalUnitPrice), n(i.appliedUnitPrice),
+          n(i.total), i.isBonus ? "Sim" : "Não", i.isTasting ? "Sim" : "Não", u ?? "—",
         ]),
       };
     },
@@ -251,7 +250,7 @@ export const REPORTS: Record<string, ReportDef> = {
           { h: "Valor inicial", t: "money" }, { h: "Vendas", t: "int" }, { h: "Canceladas", t: "int" },
           { h: "Faturamento", t: "money" }, { h: "Dinheiro", t: "money" }, { h: "PIX", t: "money" },
           { h: "Crédito", t: "money" }, { h: "Débito", t: "money" }, { h: "Bonificações (qtd.)", t: "qty" },
-          { h: "Bonificações (referência)", t: "money", w: 22 }, { h: "Estornos em dinheiro", t: "money" },
+          { h: "Bonificações (referência)", t: "money", w: 22 }, { h: "Degustações (qtd.)", t: "qty" }, { h: "Degustações (referência)", t: "money", w: 22 }, { h: "Estornos em dinheiro", t: "money" },
           { h: "Dinheiro esperado", t: "money" }, { h: "Dinheiro contado", t: "money" },
           { h: "Diferença", t: "money" }, { h: "Observações", w: 36 },
         ],
@@ -260,7 +259,7 @@ export const REPORTS: Record<string, ReportDef> = {
           return [
             c.openedAt, c.closedAt, u ?? "—", n(c.openingAmount), s?.salesCount ?? null, s?.canceledCount ?? null,
             s?.revenue ?? null, s?.cash ?? null, s?.pix ?? null, s?.credit ?? null, s?.debit ?? null,
-            s?.bonusQty ?? null, s?.bonusRef ?? null, s?.cashRefunds ?? null,
+            s?.bonusQty ?? null, s?.bonusRef ?? null, s?.tastingQty ?? null, s?.tastingRef ?? null, s?.cashRefunds ?? null,
             c.expectedAmount === null ? null : n(c.expectedAmount),
             c.countedAmount === null ? null : n(c.countedAmount),
             c.difference === null ? null : n(c.difference), c.notes,

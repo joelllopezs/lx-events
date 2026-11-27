@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Gift } from "lucide-react";
+import { Gift, Utensils } from "lucide-react";
 import { Modal, toast } from "@/components/ui";
 import { brl } from "@/lib/utils";
 import { cancelSaleAction } from "./actions";
@@ -11,7 +11,7 @@ export type SaleVM = {
   id: string; code: string; date: string; status: "COMPLETED" | "CANCELED"; method: string;
   subtotal: number; discount: number; total: number; received: number | null; change: number | null;
   user: string; canceledAt: string | null; cancelReason: string | null; canCancel: boolean;
-  items: { name: string; qty: number; original: number; applied: number; total: number; isBonus: boolean }[];
+  items: { name: string; qty: number; original: number; applied: number; total: number; isBonus: boolean; isTasting: boolean }[];
 };
 
 export function SaleDetail({ sale }: { sale: SaleVM }) {
@@ -50,6 +50,8 @@ export function SaleDetail({ sale }: { sale: SaleVM }) {
                   <p className="font-medium">{i.qty}× {i.name}</p>
                   {i.isBonus ? (
                     <p className="flex items-center gap-1 text-xs text-amber-800"><Gift className="h-3 w-3" /> Bonificação · ref. {brl(i.original)} cada</p>
+                  ) : i.isTasting ? (
+                    <p className="flex items-center gap-1 text-xs text-amber-800"><Utensils className="h-3 w-3" /> Degustação · ref. {brl(i.original)} cada</p>
                   ) : (
                     <p className="text-xs text-stone-500">{brl(i.applied)} cada</p>
                   )}

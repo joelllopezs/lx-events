@@ -24,6 +24,7 @@ export const movementTypeEnum = pgEnum("movement_type", [
   "INVOICE_IN",
   "SALE_OUT",
   "BONUS_OUT",
+  "TASTING_OUT",
   "ADJUSTMENT",
   "SALE_CANCEL",
 ]);
@@ -152,6 +153,8 @@ export const saleItems = pgTable(
     appliedUnitPrice: numeric("applied_unit_price", { precision: 12, scale: 2 }).notNull(),
     total: numeric("total", { precision: 12, scale: 2 }).notNull(),
     isBonus: boolean("is_bonus").notNull().default(false),
+    // Degustação: saída de estoque sem cobrança e fora do faturamento (diferente de bonificação)
+    isTasting: boolean("is_tasting").notNull().default(false),
   },
   (t) => [
     index("sale_items_sale_idx").on(t.saleId),
@@ -159,6 +162,7 @@ export const saleItems = pgTable(
     index("sale_items_bonus_idx").on(t.isBonus),
     check("sale_items_qty_chk", sql`${t.quantity} > 0`),
     check("sale_items_bonus_chk", sql`NOT ${t.isBonus} OR ${t.appliedUnitPrice} = 0`),
+    check("sale_items_tasting_chk", sql`NOT ${t.isTasting} OR (${t.appliedUnitPrice} = 0 AND NOT ${t.isBonus})`),
   ],
 );
 
