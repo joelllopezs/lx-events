@@ -1,0 +1,87 @@
+import { count, desc, eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { requireAdmin } from "@/lib/auth";
+import { MOVEMENT_LABELS as LABELS } from "@/lib/labels";
+import { movementsWhere, parseMovementType } from "@/lib/report-filters";
+import { ExportMenu } from "@/components/export-button";
+import { Pagination } from "@/components/pagination";
+
+export const dynamic = "force-dynamic";
+const PAGE_SIZE = 30;
+
+export default async function MovimentacoesPage({ searchParams }: { searchParams: Promise<{ q?: string; tipo?: string; page?: string }> }) {
+  await requireAdmin();
+  const { q, tipo, page: pg } = await searchParams;
+  const page = Math.max(1, Number(pg) || 1);
+  const validTipo = parseMovementType(tipo);
+  const where = movementsWhere({ q, tipo });
+
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(schema.stockMovements)
+    .innerJoin(schema.products, eq(schema.stockMovements.productId, schema.products.id))
+    .where(where);
+
+  const rows = await db
+    .select({ m: schema.stockMovements, product: schema.products.name, user: schema.users.name })
+    .from(schema.stockMovements)
+    .innerJoin(schema.products, eq(schema.stockMovements.productId, schema.products.id))
+    .leftJoin(schema.users, eq(schema.stockMovements.createdBy, schema.users.id))
+    .where(where)
+    .orderBy(desc(schema.stockMovements.createdAt))
+    .limit(PAGE_SIZE)
+    .offset((page - 1) * PAGE_SIZE);
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Movimentações de estoque</h1>
+        <ExportMenu items={[{ tipo: "movimentacoes", label: "Movimentações" }]} params={{ q, tipo: validTipo }} />
+      </div>
+      <form className="mb-4 flex flex-wrap gap-2">
+        <input name="q" defaultValue={q} placeholder="Buscar produto" className="input max-w-xs" />
+        <select name="tipo" defaultValue={validTipo ?? ""} className="input max-w-xs">
+          <option value="">Todos os tipos</option>
+          {Object.entries(LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <button className="btn-ghost">Filtrar</button>
+      </form>
+
+      <div className="card overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-stone-200 text-stone-500">
+            <tr>
+              <th className="px-4 py-3 font-medium">Data</th>
+              <th className="px-4 py-3 font-medium">Produto</th>
+              <th className="px-4 py-3 font-medium">Tipo</th>
+              <th className="px-4 py-3 text-right font-medium">Qtd.</th>
+              <th className="px-4 py-3 text-right font-medium">Antes</th>
+              <th className="px-4 py-3 text-right font-medium">Depois</th>
+              <th className="px-4 py-3 font-medium">Responsável</th>
+              <th className="px-4 py-3 font-medium">Observação</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-stone-100">
+            {rows.length === 0 && <tr><td colSpan={8} className="px-4 py-10 text-center text-stone-500">Nenhuma movimentação registrada.</td></tr>}
+            {rows.map(({ m, product, user }) => {
+              const q = Number(m.quantity);
+              return (
+                <tr key={m.id}>
+                  <td className="whitespace-nowrap px-4 py-3">{m.createdAt.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td>
+                  <td className="px-4 py-3">{product}</td>
+                  <td className="px-4 py-3">{LABELS[m.movementType]}</td>
+                  <td className={`px-4 py-3 text-right tabular-nums ${q < 0 ? "text-red-700" : "text-green-700"}`}>{q > 0 ? `+${q}` : q}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{Number(m.previousBalance)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{Number(m.newBalance)}</td>
+                  <td className="px-4 py-3">{user ?? "—"}</td>
+                  <td className="px-4 py-3 text-stone-500">{m.notes ?? ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <Pagination page={page} pages={Math.ceil(total / PAGE_SIZE)} params={{ q, tipo: validTipo }} />
+    </div>
+  );
+}
