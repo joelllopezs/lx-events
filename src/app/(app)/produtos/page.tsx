@@ -1,6 +1,7 @@
 import { count, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { normalizeParams, pageNum } from "@/lib/params";
+import { requirePermission } from "@/lib/auth";
 import { brl } from "@/lib/utils";
 import { productsWhere } from "@/lib/report-filters";
 import { ExportMenu } from "@/components/export-button";
@@ -13,9 +14,9 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 20;
 
 export default async function ProdutosPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
-  await requireAdmin();
-  const { q, page: pg } = await searchParams;
-  const page = Math.max(1, Number(pg) || 1);
+  await requirePermission("produtos");
+  const { q, page: pg } = normalizeParams(await searchParams);
+  const page = pageNum(pg);
 
   const where = productsWhere(q);
 

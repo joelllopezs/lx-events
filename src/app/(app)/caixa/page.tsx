@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { cashSummary, type CashSummary } from "@/lib/cash";
 import { fmtDateTime } from "@/lib/labels";
 import { brl } from "@/lib/utils";
@@ -21,7 +21,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 export default async function CaixaPage() {
-  await requireUser();
+  await requirePermission("caixa");
   const [open] = await db.select().from(schema.cashRegisters).where(eq(schema.cashRegisters.status, "OPEN"));
   const summary: CashSummary | null = open ? await cashSummary(db, open.id, Number(open.openingAmount)) : null;
   const history = await db

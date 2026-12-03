@@ -6,6 +6,7 @@ import { MOVEMENT_LABELS, paymentLabel, saleCode } from "./labels";
 import { bonusWhere, movementsWhere, productsWhere, salesWhere, stockWhere } from "./report-filters";
 import { round } from "./num";
 import type { CashSummary } from "./cash";
+import type { Permission } from "./permissions";
 import type { SessionUser } from "./session";
 
 /** Limite de segurança por arquivo exportado. */
@@ -15,7 +16,7 @@ type Q = (key: string) => string | undefined;
 
 export type ReportDef = {
   label: string;
-  adminOnly: boolean;
+  perm: Permission;
   build: (user: SessionUser, q: Q) => Promise<Table>;
 };
 
@@ -25,7 +26,7 @@ export const REPORTS: Record<string, ReportDef> = {
   /* ---------- Vendas (uma linha por venda) ---------- */
   vendas: {
     label: "Vendas",
-    adminOnly: false,
+    perm: "vendas",
     async build(user, q) {
       const S = schema.sales, I = schema.saleItems, P = schema.products;
       const where = salesWhere(user, { q: q("q"), de: q("de"), ate: q("ate"), status: q("status") });
@@ -76,7 +77,7 @@ export const REPORTS: Record<string, ReportDef> = {
   /* ---------- Itens vendidos (uma linha por item) ---------- */
   "vendas-itens": {
     label: "Itens vendidos",
-    adminOnly: false,
+    perm: "vendas",
     async build(user, q) {
       const S = schema.sales, I = schema.saleItems, P = schema.products;
       const where = salesWhere(user, { q: q("q"), de: q("de"), ate: q("ate"), status: q("status") });
@@ -109,7 +110,7 @@ export const REPORTS: Record<string, ReportDef> = {
   /* ---------- Bonificações ---------- */
   bonificacoes: {
     label: "Bonificações",
-    adminOnly: false,
+    perm: "bonificacoes",
     async build(user, q) {
       const { saleItems: I, sales: S, products: P } = schema;
       const rows = await db
@@ -139,7 +140,7 @@ export const REPORTS: Record<string, ReportDef> = {
   /* ---------- Produtos ---------- */
   produtos: {
     label: "Produtos",
-    adminOnly: true,
+    perm: "produtos",
     async build(_user, q) {
       const P = schema.products;
       const rows = await db
@@ -172,7 +173,7 @@ export const REPORTS: Record<string, ReportDef> = {
   /* ---------- Estoque (posição atual) ---------- */
   estoque: {
     label: "Estoque",
-    adminOnly: true,
+    perm: "estoque",
     async build(_user, q) {
       const P = schema.products;
       const rows = await db
@@ -204,7 +205,7 @@ export const REPORTS: Record<string, ReportDef> = {
   /* ---------- Movimentações de estoque ---------- */
   movimentacoes: {
     label: "Movimentações de estoque",
-    adminOnly: true,
+    perm: "movimentacoes",
     async build(_user, q) {
       const M = schema.stockMovements;
       const rows = await db
@@ -233,7 +234,7 @@ export const REPORTS: Record<string, ReportDef> = {
   /* ---------- Caixas fechados ---------- */
   caixa: {
     label: "Caixas fechados",
-    adminOnly: false,
+    perm: "caixa",
     async build() {
       const C = schema.cashRegisters;
       const rows = await db

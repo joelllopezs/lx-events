@@ -5,16 +5,16 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
-import { fail, type ActionResult } from "@/lib/errors";
-import { adminOrThrow } from "@/lib/guard";
+import { AppError, fail, type ActionResult } from "@/lib/errors";
+import { permOrThrow } from "@/lib/guard";
 import { parseDecimal } from "@/lib/num";
 import { applyMovement } from "@/lib/stock";
 
-const money = (label: string) =>
-  z.preprocess(parseDecimal, z.number({ invalid_type_error: `${label} inválido.` }).min(0, `${label} não pode ser negativo.`));
+const money = (label: string, max = 10_000_000) =>
+  z.preprocess(parseDecimal, z.number({ invalid_type_error: `${label} inválido.` }).min(0, `${label} não pode ser negativo.`).max(max, `${label} muito alto.`));
 
 const productSchema = z.object({
-  id: z.string().uuid().optional(),
+  id: z.string().uuid("Produto inválido.").optional(),
   name: z.string().trim().min(2, "Informe o nome do produto.").max(160),
   sku: z.string().trim().min(1, "Informe o código/SKU.").max(60),
   categoryId: z.string().uuid().nullable().optional(),
@@ -24,12 +24,13 @@ const productSchema = z.object({
   minimumStock: money("Estoque mínimo"),
   initialStock: money("Estoque inicial").optional(),
   unit: z.string().trim().min(1).max(12).default("UN"),
-  imageUrl: z.string().trim().url("URL da imagem inválida.").optional().or(z.literal("")),
+  // só http(s): bloqueia javascript:, data: etc.
+  imageUrl: z.string().trim().max(500).url("URL da imagem inválida.").refine((u) => /^https?:\/\//i.test(u), "A imagem precisa começar com http:// ou https://.").optional().or(z.literal("")),
 });
 
 export async function saveProductAction(input: Record<string, unknown>): Promise<ActionResult> {
   try {
-    const user = await adminOrThrow();
+    const user = await permOrThrow("produtos");
     const parsed = productSchema.safeParse({ ...input, categoryId: input.categoryId || null });
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
     const d = parsed.data;
@@ -48,14 +49,15 @@ export async function saveProductAction(input: Record<string, unknown>): Promise
         updatedAt: new Date(),
       };
       if (d.id) {
-        await tx.update(schema.products).set(values).where(eq(schema.products.id, d.id));
-        await audit(user.id, "PRODUCT_UPDATE", "product", d.id);
+        const upd = await tx.update(schema.products).set(values).where(eq(schema.products.id, d.id)).returning({ id: schema.products.id });
+        if (upd.length === 0) throw new AppError("Produto não encontrado.");
+        await audit(user.id, "PRODUCT_UPDATE", "product", d.id, undefined, tx);
       } else {
         const [p] = await tx.insert(schema.products).values(values).returning({ id: schema.products.id });
         if ((d.initialStock ?? 0) > 0) {
           await applyMovement(tx, { productId: p.id, type: "MANUAL_IN", delta: d.initialStock!, userId: user.id, notes: "Estoque inicial" });
         }
-        await audit(user.id, "PRODUCT_CREATE", "product", p.id, { name: d.name });
+        await audit(user.id, "PRODUCT_CREATE", "product", p.id, { name: d.name }, tx);
       }
     });
     revalidatePath("/produtos");
@@ -67,7 +69,8 @@ export async function saveProductAction(input: Record<string, unknown>): Promise
 
 export async function toggleProductAction(id: string, active: boolean): Promise<ActionResult> {
   try {
-    const user = await adminOrThrow();
+    const user = await permOrThrow("produtos");
+    if (!z.string().uuid().safeParse(id).success) throw new AppError("Produto inválido.");
     await db.update(schema.products).set({ active, updatedAt: new Date() }).where(eq(schema.products.id, id));
     await audit(user.id, active ? "PRODUCT_ACTIVATE" : "PRODUCT_DEACTIVATE", "product", id);
     revalidatePath("/produtos");
@@ -79,9 +82,10 @@ export async function toggleProductAction(id: string, active: boolean): Promise<
 
 export async function createCategoryAction(name: string): Promise<ActionResult> {
   try {
-    const user = await adminOrThrow();
+    const user = await permOrThrow("produtos");
     const n = name.trim();
     if (n.length < 2) return { ok: false, error: "Informe o nome da categoria." };
+    if (n.length > 80) return { ok: false, error: "Nome da categoria muito longo (máx. 80)." };
     const [c] = await db.insert(schema.categories).values({ name: n }).returning({ id: schema.categories.id });
     await audit(user.id, "CATEGORY_CREATE", "category", c.id, { name: n });
     revalidatePath("/produtos");
@@ -93,7 +97,8 @@ export async function createCategoryAction(name: string): Promise<ActionResult> 
 
 export async function toggleCategoryAction(id: string, active: boolean): Promise<ActionResult> {
   try {
-    const user = await adminOrThrow();
+    const user = await permOrThrow("produtos");
+    if (!z.string().uuid().safeParse(id).success) throw new AppError("Categoria inválida.");
     await db.update(schema.categories).set({ active }).where(eq(schema.categories.id, id));
     await audit(user.id, "CATEGORY_TOGGLE", "category", id, { active });
     revalidatePath("/produtos");

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { getSetting } from "@/lib/stock";
 import { OpenCash } from "./open-cash";
 import { Pos, type ProductVM } from "./pos";
@@ -8,7 +9,7 @@ import { Pos, type ProductVM } from "./pos";
 export const dynamic = "force-dynamic";
 
 export default async function PdvPage() {
-  const user = await requireUser();
+  const user = await requirePermission("pdv");
   const [cash] = await db.select().from(schema.cashRegisters).where(eq(schema.cashRegisters.status, "OPEN"));
   if (!cash) return <OpenCash />;
 
@@ -36,7 +37,7 @@ export default async function PdvPage() {
       categories={cats.map((c) => ({ id: c.id, name: c.name }))}
       allowDiscount={allowDiscount === "true"}
       allowNegative={allowNegative === "true"}
-      canBonus={dbUser?.role === "ADMIN" || !!dbUser?.canGiveBonus}
+      canBonus={can(user, "dar_bonificacao")}
     />
   );
 }

@@ -3,6 +3,8 @@
 import { and, eq, exists, gte, ilike, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { dayRange, MOVEMENT_LABELS } from "./labels";
+import { first, likeEscape } from "./params";
+import { can } from "./permissions";
 import type { SessionUser } from "./session";
 
 export type SalesFilter = { q?: string; de?: string; ate?: string; status?: string };
@@ -10,11 +12,11 @@ export type SalesFilter = { q?: string; de?: string; ate?: string; status?: stri
 export function salesWhere(user: SessionUser, f: SalesFilter) {
   const S = schema.sales;
   const { start, end } = dayRange(f.de, f.ate);
-  const term = f.q?.trim();
+  const term = first(f.q)?.trim();
   const codeMatch = term && /^[#vV]?0*\d{1,9}$/.test(term) ? Number(term.replace(/\D/g, "")) : null;
 
   return and(
-    user.role !== "ADMIN" ? eq(S.createdBy, user.id) : undefined,
+    can(user, "ver_todas_vendas") ? undefined : eq(S.createdBy, user.id),
     start ? gte(S.createdAt, start) : undefined,
     end ? lt(S.createdAt, end) : undefined,
     f.status === "COMPLETED" || f.status === "CANCELED" ? eq(S.status, f.status) : undefined,
@@ -26,7 +28,7 @@ export function salesWhere(user: SessionUser, f: SalesFilter) {
               .select({ x: sql`1` })
               .from(schema.saleItems)
               .innerJoin(schema.products, eq(schema.saleItems.productId, schema.products.id))
-              .where(and(eq(schema.saleItems.saleId, S.id), ilike(schema.products.name, `%${term}%`))),
+              .where(and(eq(schema.saleItems.saleId, S.id), ilike(schema.products.name, `%${likeEscape(term)}%`))),
           ),
         )
       : undefined,
@@ -42,10 +44,10 @@ export function bonusWhere(user: SessionUser, f: BonusFilter) {
   return and(
     eq(I.isBonus, true),
     eq(S.status, "COMPLETED"),
-    user.role !== "ADMIN" ? eq(S.createdBy, user.id) : undefined,
+    can(user, "ver_todas_vendas") ? undefined : eq(S.createdBy, user.id),
     start ? gte(S.createdAt, start) : undefined,
     end ? lt(S.createdAt, end) : undefined,
-    f.q?.trim() ? ilike(P.name, `%${f.q.trim()}%`) : undefined,
+    first(f.q)?.trim() ? ilike(P.name, `%${likeEscape(first(f.q)!.trim())}%`) : undefined,
   );
 }
 
@@ -54,14 +56,15 @@ export function stockWhere(f: { q?: string; low?: string }) {
   const P = schema.products;
   return and(
     eq(P.active, true),
-    f.q ? or(ilike(P.name, `%${f.q}%`), ilike(P.sku, `%${f.q}%`)) : undefined,
+    first(f.q) ? or(ilike(P.name, `%${likeEscape(first(f.q)!)}%`), ilike(P.sku, `%${likeEscape(first(f.q)!)}%`)) : undefined,
     f.low ? sql`${P.stockQuantity} <= ${P.minimumStock}` : undefined,
   );
 }
 
 export function productsWhere(q?: string) {
   const P = schema.products;
-  return q ? or(ilike(P.name, `%${q}%`), ilike(P.sku, `%${q}%`)) : undefined;
+  const t = first(q);
+  return t ? or(ilike(P.name, `%${likeEscape(t)}%`), ilike(P.sku, `%${likeEscape(t)}%`)) : undefined;
 }
 
 export function parseMovementType(tipo?: string) {
@@ -71,7 +74,7 @@ export function parseMovementType(tipo?: string) {
 export function movementsWhere(f: { q?: string; tipo?: string }) {
   const validTipo = parseMovementType(f.tipo);
   return and(
-    f.q ? ilike(schema.products.name, `%${f.q}%`) : undefined,
+    first(f.q) ? ilike(schema.products.name, `%${likeEscape(first(f.q)!)}%`) : undefined,
     validTipo ? sql`${schema.stockMovements.movementType} = ${validTipo}` : undefined,
   );
 }

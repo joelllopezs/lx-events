@@ -1,6 +1,7 @@
 import { count, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { normalizeParams, pageNum } from "@/lib/params";
+import { requirePermission } from "@/lib/auth";
 import { MOVEMENT_LABELS as LABELS } from "@/lib/labels";
 import { movementsWhere, parseMovementType } from "@/lib/report-filters";
 import { ExportMenu } from "@/components/export-button";
@@ -10,9 +11,9 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 30;
 
 export default async function MovimentacoesPage({ searchParams }: { searchParams: Promise<{ q?: string; tipo?: string; page?: string }> }) {
-  await requireAdmin();
-  const { q, tipo, page: pg } = await searchParams;
-  const page = Math.max(1, Number(pg) || 1);
+  await requirePermission("movimentacoes");
+  const { q, tipo, page: pg } = normalizeParams(await searchParams);
+  const page = pageNum(pg);
   const validTipo = parseMovementType(tipo);
   const where = movementsWhere({ q, tipo });
 

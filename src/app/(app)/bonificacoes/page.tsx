@@ -1,6 +1,7 @@
 import { count, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireUser } from "@/lib/auth";
+import { normalizeParams, pageNum } from "@/lib/params";
+import { requirePermission } from "@/lib/auth";
 import { fmtDateTime, saleCode } from "@/lib/labels";
 import { bonusWhere } from "@/lib/report-filters";
 import { brl } from "@/lib/utils";
@@ -11,9 +12,9 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 25;
 
 export default async function BonificacoesPage({ searchParams }: { searchParams: Promise<{ q?: string; de?: string; ate?: string; page?: string }> }) {
-  const user = await requireUser();
-  const { q, de, ate, page: pg } = await searchParams;
-  const page = Math.max(1, Number(pg) || 1);
+  const user = await requirePermission("bonificacoes");
+  const { q, de, ate, page: pg } = normalizeParams(await searchParams);
+  const page = pageNum(pg);
   const { saleItems: I, sales: S, products: P } = schema;
 
   const where = bonusWhere(user, { q, de, ate });
@@ -51,7 +52,7 @@ export default async function BonificacoesPage({ searchParams }: { searchParams:
       </div>
 
       <form className="mb-4 flex flex-wrap items-end gap-2">
-        <div><label className="label" htmlFor="q">Produto</label><input id="q" name="q" defaultValue={q} className="input w-52" /></div>
+        <div><label className="label" htmlFor="q">Produto</label><input id="q" name="q" defaultValue={q} className="input sm:w-52" /></div>
         <div><label className="label" htmlFor="de">De</label><input id="de" type="date" name="de" defaultValue={de} className="input" /></div>
         <div><label className="label" htmlFor="ate">Até</label><input id="ate" type="date" name="ate" defaultValue={ate} className="input" /></div>
         <button className="btn-primary">Filtrar</button>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle, Boxes, Coffee, Gift, Receipt, Wallet } from "lucide-react";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { normalizeParams } from "@/lib/params";
 import { fmtDateTime, PAYMENT_LABELS, saleCode } from "@/lib/labels";
 import { brl, cn } from "@/lib/utils";
 import { getDashboard, parsePeriod, PERIODS, type PeriodKey } from "./_dashboard/data";
@@ -14,8 +15,8 @@ const greeting = () => {
 };
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
-  const user = await requireUser();
-  const key: PeriodKey = parsePeriod((await searchParams).periodo);
+  const user = await requirePermission("dashboard");
+  const key: PeriodKey = parsePeriod(normalizeParams(await searchParams).periodo);
   const d = await getDashboard(user, key);
   const { totals: t, prevTotals: p, extra } = d;
 

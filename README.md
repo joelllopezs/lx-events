@@ -19,3 +19,15 @@ Next.js (App Router) + TypeScript + Tailwind + Drizzle ORM + Neon PostgreSQL.
 Usuário: valor de `ADMIN_USERNAME` (padrão `admin`). Senha: valor de `ADMIN_PASSWORD`.
 Para trocar a senha, altere `ADMIN_PASSWORD` e rode `npm run db:seed` de novo.
 # lx-events
+
+## Usuários e permissões
+- Em **Usuários** (só administrador) crie acessos com perfil **Administrador**, **Gerente** ou **Operador**.
+- Cada perfil tem um padrão; marque "Personalizar" para escolher telas e ações item a item (ver vendas de todos, ver custos, cancelar vendas, bonificação...).
+- Permissões são lidas do banco a cada requisição: alterar ou desativar um usuário vale na hora.
+- Após atualizar: rode `npm run db:migrate` (migração 0002 adiciona o perfil Gerente e a coluna de permissões). Usuários existentes continuam como estavam.
+
+## Teste de estresse (opcional)
+`tests/stress.ts` roda as server actions reais contra um Postgres **local** (vendas simultâneas, fechamento de caixa, cancelamentos, permissões, login...).
+1. Crie um banco de teste local e aplique as migrações de `drizzle/` (`psql -f`).
+2. `DATABASE_URL=postgres://usuario@localhost:5432/pdv_teste SESSION_SECRET=uma-chave-longa-aqui npm run test:stress`
+O teste **apaga as tabelas** e se recusa a rodar se o banco não for localhost.

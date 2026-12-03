@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { cashSummary, type CashSummary } from "@/lib/cash";
+import { can } from "@/lib/permissions";
 import type { SessionUser } from "@/lib/session";
 
 const TZ = "America/Sao_Paulo";
@@ -39,7 +40,8 @@ function ranges(key: PeriodKey) {
 export type Totals = { count: number; revenue: number; discount: number };
 
 export async function getDashboard(user: SessionUser, key: PeriodKey) {
-  const admin = user.role === "ADMIN";
+  const admin = can(user, "ver_todas_vendas");
+  const showExtras = can(user, "ver_custos");
   const r = ranges(key);
   const scope = admin ? undefined : eq(S.createdBy, user.id);
   const done = (from: string, to: string) =>
@@ -134,7 +136,7 @@ export async function getDashboard(user: SessionUser, key: PeriodKey) {
       .then(async ([c]): Promise<{ openedAt: Date; opening: number; summary: CashSummary } | null> =>
         c ? { openedAt: c.openedAt, opening: Number(c.openingAmount), summary: await cashSummary(db, c.id, Number(c.openingAmount)) } : null,
       ),
-    admin ? getAdminExtras(cur) : Promise.resolve(null),
+    showExtras ? getAdminExtras(cur) : Promise.resolve(null),
   ]);
 
   // Série diária sem buracos (dias sem venda aparecem com zero)

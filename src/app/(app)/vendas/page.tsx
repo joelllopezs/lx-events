@@ -1,8 +1,10 @@
 import { count, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireUser } from "@/lib/auth";
+import { normalizeParams, pageNum } from "@/lib/params";
+import { requirePermission } from "@/lib/auth";
 import { fmtDateTime, paymentLabel, saleCode } from "@/lib/labels";
 import { salesWhere } from "@/lib/report-filters";
+import { can } from "@/lib/permissions";
 import { brl } from "@/lib/utils";
 import { ExportMenu } from "@/components/export-button";
 import { Pagination } from "@/components/pagination";
@@ -12,9 +14,9 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 20;
 
 export default async function VendasPage({ searchParams }: { searchParams: Promise<{ q?: string; de?: string; ate?: string; status?: string; page?: string }> }) {
-  const user = await requireUser();
-  const { q, de, ate, status, page: pg } = await searchParams;
-  const page = Math.max(1, Number(pg) || 1);
+  const user = await requirePermission("vendas");
+  const { q, de, ate, status, page: pg } = normalizeParams(await searchParams);
+  const page = pageNum(pg);
   const S = schema.sales;
   const where = salesWhere(user, { q, de, ate, status });
 
@@ -49,7 +51,7 @@ export default async function VendasPage({ searchParams }: { searchParams: Promi
       received: s.amountReceived === null ? null : Number(s.amountReceived),
       change: s.changeAmount === null ? null : Number(s.changeAmount),
       user: uname ?? "—", canceledAt: s.canceledAt ? fmtDateTime(s.canceledAt) : null, cancelReason: s.cancelReason,
-      canCancel: user.role === "ADMIN" && cashStatus === "OPEN",
+      canCancel: can(user, "cancelar_vendas") && cashStatus === "OPEN",
       items: its.map(({ i, name }) => ({ name, qty: Number(i.quantity), original: Number(i.originalUnitPrice), applied: Number(i.appliedUnitPrice), total: Number(i.total), isBonus: i.isBonus, isTasting: i.isTasting })),
     };
     return vm;
@@ -61,14 +63,14 @@ export default async function VendasPage({ searchParams }: { searchParams: Promi
         <h1 className="text-2xl font-semibold">Vendas</h1>
         <ExportMenu items={[{ tipo: "vendas", label: "Vendas" }, { tipo: "vendas-itens", label: "Itens vendidos" }]} params={{ q, de, ate, status }} />
       </div>
-      <form className="mb-4 flex flex-wrap items-end gap-2">
-        <div><label className="label" htmlFor="q">Código ou produto</label><input id="q" name="q" defaultValue={q} className="input w-52" placeholder="Ex.: 12 ou Café" /></div>
+      <form className="mb-4 grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
+        <div className="col-span-2 sm:col-span-1"><label className="label" htmlFor="q">Código ou produto</label><input id="q" name="q" defaultValue={q} className="input sm:w-52" placeholder="Ex.: 12 ou Café" /></div>
         <div><label className="label" htmlFor="de">De</label><input id="de" type="date" name="de" defaultValue={de} className="input" /></div>
         <div><label className="label" htmlFor="ate">Até</label><input id="ate" type="date" name="ate" defaultValue={ate} className="input" /></div>
         <div><label className="label" htmlFor="st">Situação</label>
           <select id="st" name="status" defaultValue={status ?? ""} className="input"><option value="">Todas</option><option value="COMPLETED">Concluídas</option><option value="CANCELED">Canceladas</option></select>
         </div>
-        <button className="btn-primary">Filtrar</button>
+        <button className="btn-primary col-span-2 sm:col-span-1">Filtrar</button>
       </form>
 
       <div className="card overflow-x-auto">
@@ -76,7 +78,7 @@ export default async function VendasPage({ searchParams }: { searchParams: Promi
           <thead className="border-b border-stone-200 text-stone-500">
             <tr>
               {["Código", "Data e hora", "Produtos", "Qtd.", "Total", "Pagamento", "Recebido", "Troco", "Responsável", "Situação", ""].map((h, i) => (
-                <th key={i} className={`px-4 py-3 font-medium ${["Qtd.", "Total", "Recebido", "Troco"].includes(h) ? "text-right" : ""}`}>{h}</th>
+                <th key={i} className={`px-3 py-3 font-medium sm:px-4 ${["Qtd.", "Total", "Recebido", "Troco"].includes(h) ? "text-right" : ""} ${["Qtd.", "Recebido", "Troco", "Responsável", "Situação"].includes(h) ? "hidden lg:table-cell" : ""} ${["Produtos"].includes(h) ? "hidden sm:table-cell" : ""}`}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -86,14 +88,14 @@ export default async function VendasPage({ searchParams }: { searchParams: Promi
               <tr key={v.id} className={v.status === "CANCELED" ? "text-stone-400" : ""}>
                 <td className="whitespace-nowrap px-4 py-3 font-medium">{v.code}</td>
                 <td className="whitespace-nowrap px-4 py-3">{v.date}</td>
-                <td className="max-w-xs truncate px-4 py-3">{v.items.map((i) => `${i.qty}× ${i.name}${i.isBonus ? " (brinde)" : i.isTasting ? " (degustação)" : ""}`).join(", ")}</td>
-                <td className="px-4 py-3 text-right tabular-nums">{v.items.reduce((s, i) => s + i.qty, 0)}</td>
+                <td className="hidden max-w-xs truncate px-4 py-3 sm:table-cell">{v.items.map((i) => `${i.qty}× ${i.name}${i.isBonus ? " (brinde)" : i.isTasting ? " (degustação)" : ""}`).join(", ")}</td>
+                <td className="hidden px-4 py-3 text-right tabular-nums lg:table-cell">{v.items.reduce((s, i) => s + i.qty, 0)}</td>
                 <td className="px-4 py-3 text-right tabular-nums">{brl(v.total)}</td>
                 <td className="px-4 py-3">{v.method}</td>
-                <td className="px-4 py-3 text-right tabular-nums">{v.received === null ? "—" : brl(v.received)}</td>
-                <td className="px-4 py-3 text-right tabular-nums">{v.change === null ? "—" : brl(v.change)}</td>
-                <td className="px-4 py-3">{v.user}</td>
-                <td className="px-4 py-3">{v.status === "CANCELED" ? "Cancelada" : "Concluída"}</td>
+                <td className="hidden px-4 py-3 text-right tabular-nums lg:table-cell">{v.received === null ? "—" : brl(v.received)}</td>
+                <td className="hidden px-4 py-3 text-right tabular-nums lg:table-cell">{v.change === null ? "—" : brl(v.change)}</td>
+                <td className="hidden px-4 py-3 lg:table-cell">{v.user}</td>
+                <td className="hidden px-4 py-3 lg:table-cell">{v.status === "CANCELED" ? "Cancelada" : "Concluída"}</td>
                 <td className="px-4 py-3"><SaleDetail sale={v} /></td>
               </tr>
             ))}

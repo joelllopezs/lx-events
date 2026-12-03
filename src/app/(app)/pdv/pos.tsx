@@ -133,12 +133,12 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
               </div>
               <div className="mt-2 flex items-center justify-between">
                 <div className="flex items-center gap-1">
-                  <button aria-label="Diminuir" className="rounded-md border border-stone-300 p-1.5 hover:bg-stone-100" onClick={() => changeQty(idx, -1)}><Minus className="h-4 w-4" /></button>
+                  <button aria-label="Diminuir" className="rounded-md border border-stone-300 p-2.5 hover:bg-stone-100" onClick={() => changeQty(idx, -1)}><Minus className="h-4 w-4" /></button>
                   <span className="w-8 text-center text-sm tabular-nums">{l.qty}</span>
-                  <button aria-label="Aumentar" className="rounded-md border border-stone-300 p-1.5 hover:bg-stone-100" onClick={() => changeQty(idx, 1)}><Plus className="h-4 w-4" /></button>
+                  <button aria-label="Aumentar" className="rounded-md border border-stone-300 p-2.5 hover:bg-stone-100" onClick={() => changeQty(idx, 1)}><Plus className="h-4 w-4" /></button>
                 </div>
                 <div className="flex items-center gap-1">
-                  <button aria-label="Remover item" className="rounded-md p-1.5 text-red-600 hover:bg-red-50" onClick={() => setLines((ls) => ls.filter((_, k) => k !== idx))}><Trash2 className="h-4 w-4" /></button>
+                  <button aria-label="Remover item" className="rounded-md p-2.5 text-red-600 hover:bg-red-50" onClick={() => setLines((ls) => ls.filter((_, k) => k !== idx))}><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
             </div>
@@ -163,7 +163,7 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
 
   return (
     <div className="mx-auto max-w-7xl lg:grid lg:grid-cols-[1fr_22rem] lg:gap-6">
-      <section className="pb-24 lg:pb-0">
+      <section className="pb-28 lg:pb-0">
         <div className="relative mb-3">
           <Search className="absolute left-3 top-3 h-4 w-4 text-stone-400" />
           <input className="input pl-9" placeholder="Buscar produto" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -176,7 +176,7 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
         {filtered.length === 0 ? (
           <p className="card p-8 text-center text-sm text-stone-500">{products.length === 0 ? "Nenhum produto ativo. Cadastre produtos em Produtos." : "Nenhum produto encontrado."}</p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4">
             {filtered.map((p) => {
               const out = !allowNegative && p.stock - qtyOf(p.id) <= 0;
               return (
@@ -196,7 +196,7 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
 
       <aside className="card sticky top-8 hidden h-[calc(100dvh-4rem)] p-4 lg:block">{cart}</aside>
 
-      <button onClick={() => setCartOpen(true)} className="btn-primary fixed inset-x-4 bottom-4 z-30 justify-between py-3.5 shadow-lg lg:hidden">
+      <button onClick={() => setCartOpen(true)} className="btn-primary fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 justify-between py-3.5 shadow-lg lg:hidden">
         <span className="flex items-center gap-2"><ShoppingCart className="h-5 w-5" /> Carrinho ({count})</span>
         <span className="tabular-nums">{brl(round(subtotal - discount))}</span>
       </button>

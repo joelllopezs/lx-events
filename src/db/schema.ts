@@ -16,7 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /* ---------- Enums ---------- */
-export const roleEnum = pgEnum("role", ["ADMIN", "OPERATOR"]);
+export const roleEnum = pgEnum("role", ["ADMIN", "MANAGER", "OPERATOR"]);
 export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "PIX", "CREDIT", "DEBIT"]);
 export const saleStatusEnum = pgEnum("sale_status", ["COMPLETED", "CANCELED"]);
 export const movementTypeEnum = pgEnum("movement_type", [
@@ -40,6 +40,8 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     role: roleEnum("role").notNull().default("OPERATOR"),
     canGiveBonus: boolean("can_give_bonus").notNull().default(false),
+    // null = usa o padrão do perfil; lista = permissões personalizadas (ver src/lib/permissions.ts)
+    permissions: jsonb("permissions").$type<string[] | null>(),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

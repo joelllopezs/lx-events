@@ -7,10 +7,10 @@ body { @apply bg-grain text-ink antialiased; }
 :focus-visible { @apply outline-2 outline-offset-2 outline-espresso; }
 
 @layer components {
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
   .btn-primary { @apply btn bg-espresso text-white hover:bg-espresso-dark; }
   .btn-ghost { @apply btn border border-stone-300 bg-white text-ink hover:bg-stone-100; }
-  .input { @apply w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm placeholder:text-stone-400 focus:border-espresso focus:outline-none focus:ring-2 focus:ring-espresso/20; }
+  .input { @apply w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm placeholder:text-stone-400 focus:border-espresso focus:outline-none focus:ring-2 focus:ring-espresso/20; }
   .label { @apply mb-1.5 block text-sm font-medium text-stone-700; }
   .card { @apply rounded-xl border border-stone-200 bg-white; }
 }

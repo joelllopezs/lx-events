@@ -20,7 +20,7 @@ export function ToastHost() {
     return () => window.removeEventListener("app-toast", h);
   }, []);
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex flex-col gap-2">
+    <div className="pointer-events-none fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-4">
       {items.map((i) => (
         <div key={i.id} role="status" className="pointer-events-auto flex max-w-sm items-start gap-2 rounded-lg border border-stone-200 bg-white px-4 py-3 text-sm shadow-lg">
           {i.type === "ok" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />}
@@ -42,10 +42,10 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={title} className="relative max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl">
+      <div role="dialog" aria-modal="true" aria-label={title} className="relative max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:p-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>
-          <button aria-label="Fechar" onClick={onClose} className="rounded-lg p-1.5 hover:bg-stone-100"><X className="h-5 w-5" /></button>
+          <button aria-label="Fechar" onClick={onClose} className="rounded-lg p-2 hover:bg-stone-100"><X className="h-5 w-5" /></button>
         </div>
         {children}
       </div>

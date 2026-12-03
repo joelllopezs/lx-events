@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { can } from "@/lib/permissions";
 import { toCsv, todayStamp } from "@/lib/export";
 import { REPORTS } from "@/lib/reports";
 import { toXlsx } from "@/lib/xlsx";
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tipo
 
   const user = await getSession();
   if (!user) return text("Sessão expirada. Entre novamente.", 401);
-  if (def.adminOnly && user.role !== "ADMIN") return text("Apenas administradores podem exportar este relatório.", 403);
+  if (!can(user, def.perm)) return text("Você não tem permissão para exportar este relatório.", 403);
 
   const sp = req.nextUrl.searchParams;
   const table = await def.build(user, (k) => sp.get(k)?.trim() || undefined);

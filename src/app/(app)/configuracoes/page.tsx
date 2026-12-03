@@ -1,12 +1,12 @@
 import { db } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { getSetting } from "@/lib/stock";
 import { SettingToggle } from "./toggle";
 
 export const dynamic = "force-dynamic";
 
 export default async function ConfiguracoesPage() {
-  await requireAdmin();
+  await requirePermission("configuracoes");
   const [neg, disc] = await Promise.all([getSetting(db, "allow_negative_stock"), getSetting(db, "allow_discount")]);
   return (
     <div className="mx-auto max-w-2xl">

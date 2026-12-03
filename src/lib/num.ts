@@ -4,6 +4,8 @@ export function parseDecimal(v: unknown): number {
   const s = String(v ?? "").trim();
   if (!s) return 0;
   const normalized = s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s;
+  // só dígitos, sinal e um separador decimal: recusa "1e5", "0x10", "Infinity"
+  if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(normalized)) return NaN;
   const n = Number(normalized);
   return Number.isFinite(n) ? n : NaN;
 }

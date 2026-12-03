@@ -12,13 +12,16 @@ export const saleCode = (n: number) => `#${String(n).padStart(6, "0")}`;
 
 // Brasil (sem horário de verão): UTC-3. Filtros por dia usam o dia local.
 export function dayRange(from?: string, to?: string) {
-  const ok = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
-  const start = ok(from) ? new Date(`${from}T00:00:00-03:00`) : undefined;
-  let end: Date | undefined;
-  if (ok(to)) {
-    end = new Date(`${to}T00:00:00-03:00`);
-    end.setDate(end.getDate() + 1);
-  }
+  // Aceita só datas reais (rejeita 2026-13-45 e 2026-02-31): data inválida derrubaria a página.
+  // 00:00 de Brasília (UTC-3) = 03:00 UTC; a volta para "AAAA-MM-DD" confirma que o dia existe.
+  const day = (s?: string): Date | undefined => {
+    if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return undefined;
+    const d = new Date(`${s}T03:00:00Z`);
+    return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s ? undefined : d;
+  };
+  const start = day(from);
+  const endDay = day(to);
+  const end = endDay ? new Date(endDay.getTime() + 24 * 3600_000) : undefined;
   return { start, end };
 }
 

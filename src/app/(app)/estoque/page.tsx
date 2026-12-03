@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { and, count, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/auth";
+import { normalizeParams, pageNum } from "@/lib/params";
+import { requirePermission } from "@/lib/auth";
 import { stockWhere } from "@/lib/report-filters";
 import { ExportMenu } from "@/components/export-button";
 import { Pagination } from "@/components/pagination";
@@ -11,9 +12,9 @@ export const dynamic = "force-dynamic";
 const PAGE_SIZE = 25;
 
 export default async function EstoquePage({ searchParams }: { searchParams: Promise<{ q?: string; low?: string; page?: string }> }) {
-  await requireAdmin();
-  const { q, low, page: pg } = await searchParams;
-  const page = Math.max(1, Number(pg) || 1);
+  await requirePermission("estoque");
+  const { q, low, page: pg } = normalizeParams(await searchParams);
+  const page = pageNum(pg);
 
   const where = stockWhere({ q, low });
 
