@@ -8,6 +8,7 @@ const ROOT = path.resolve(__dirname, "..");
 
 // --- stubs dos módulos do Next ---
 const stubs: Record<string, unknown> = {
+  "server-only": {},
   "next/headers": {
     cookies: async () => ({
       get: (n: string) => (n === "pdv_session" && als.getStore()?.token ? { value: als.getStore()!.token } : undefined),
@@ -17,8 +18,16 @@ const stubs: Record<string, unknown> = {
     headers: async () => new Headers({ "x-forwarded-for": "9.9.9.9" }),
   },
   "next/cache": { revalidatePath: () => {}, revalidateTag: () => {} },
-  "next/navigation": { redirect: (u: string) => { throw new Error("REDIRECT:" + u); } },
+  "next/navigation": {
+    redirect: (u: string) => { throw new Error("REDIRECT:" + u); },
+    notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
+  },
 };
+// "cache" do React só existe no build de servidor; aqui (Node puro) basta memoizar por chamada
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const R = require("react") as any;
+(globalThis as unknown as { React: unknown }).React = R; // JSX clássico no tsx
+if (!R.cache) R.cache = <T extends (...a: never[]) => unknown>(fn: T) => fn;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const M = Module as any;
 const origLoad = M._load;

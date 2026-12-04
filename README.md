@@ -1,5 +1,7 @@
 # LX - EVENTS
 
+Documentação: [CHANGELOG](CHANGELOG.md) · [V2 — usuários e responsividade](docs/V2-usuarios-e-responsividade.md) · [V3 — auditoria e segurança](docs/V3-auditoria-e-seguranca.md) · [V4 — recibo e impressão](docs/V4-recibo-e-impressao.md)
+
 Next.js (App Router) + TypeScript + Tailwind + Drizzle ORM + Neon PostgreSQL.
 
 ## Rodar localmente
@@ -17,7 +19,7 @@ Next.js (App Router) + TypeScript + Tailwind + Drizzle ORM + Neon PostgreSQL.
 
 ## Login padrão
 Usuário: valor de `ADMIN_USERNAME` (padrão `admin`). Senha: valor de `ADMIN_PASSWORD`.
-Para trocar a senha, altere `ADMIN_PASSWORD` e rode `npm run db:seed` de novo.
+Para trocar a senha do admin existente, altere `ADMIN_PASSWORD` e rode `RESET_ADMIN_PASSWORD=true npm run db:seed` (sem essa variável o seed mantém a senha atual).
 # lx-events
 
 ## Usuários e permissões

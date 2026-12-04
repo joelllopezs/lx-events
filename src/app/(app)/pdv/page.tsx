@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/auth";
 import { can } from "@/lib/permissions";
+import { getReceiptSettings } from "@/lib/receipt";
 import { getSetting } from "@/lib/stock";
 import { OpenCash } from "./open-cash";
 import { Pos, type ProductVM } from "./pos";
@@ -31,6 +32,8 @@ export default async function PdvPage() {
     imageUrl: p.imageUrl,
   }));
 
+  const receipt = await getReceiptSettings();
+
   return (
     <Pos
       products={products}
@@ -38,6 +41,7 @@ export default async function PdvPage() {
       allowDiscount={allowDiscount === "true"}
       allowNegative={allowNegative === "true"}
       canBonus={can(user, "dar_bonificacao")}
+      autoPrint={receipt.autoPrint}
     />
   );
 }

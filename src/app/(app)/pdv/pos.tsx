@@ -2,10 +2,11 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Banknote, CheckCircle2, CreditCard, Gift, Minus, Plus, QrCode, Search, ShoppingCart, Trash2, Landmark, Utensils } from "lucide-react";
+import { Banknote, CheckCircle2, CreditCard, Gift, Minus, Plus, Printer, QrCode, Search, ShoppingCart, Trash2, Landmark, Utensils } from "lucide-react";
 import { Modal, toast } from "@/components/ui";
 import { cn, brl } from "@/lib/utils";
 import { parseDecimal, round } from "@/lib/num";
+import { printReceipt } from "@/lib/print";
 import { createSaleAction, type SaleResult } from "./actions";
 
 export type ProductVM = { id: string; name: string; price: number; stock: number; unit: string; categoryId: string | null; imageUrl: string | null };
@@ -30,8 +31,8 @@ const METHODS: { id: Method; label: string; icon: typeof Banknote }[] = [
 const newKey = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-export function Pos({ products, categories, allowDiscount, allowNegative, canBonus }: {
-  products: ProductVM[]; categories: { id: string; name: string }[]; allowDiscount: boolean; allowNegative: boolean; canBonus: boolean;
+export function Pos({ products, categories, allowDiscount, allowNegative, canBonus, autoPrint }: {
+  products: ProductVM[]; categories: { id: string; name: string }[]; allowDiscount: boolean; allowNegative: boolean; canBonus: boolean; autoPrint: boolean;
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -109,6 +110,7 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
       if (!r.ok) return setError(r.error);
       setPayOpen(false);
       setDone({ ...r.data!, mode: freeMode ?? "NORMAL" });
+      if (autoPrint && !r.data!.duplicate) printReceipt(r.data!.id, "recibo");
       setLines([]);
       setDiscountText("");
       setSaleKey(newKey());
@@ -272,6 +274,10 @@ export function Pos({ products, categories, allowDiscount, allowNegative, canBon
             {done.change !== null && done.change > 0 && (
               <p className="rounded-xl bg-green-50 py-3 text-lg font-semibold text-green-800">Troco: {brl(done.change)}</p>
             )}
+            <div className="grid grid-cols-2 gap-2">
+              <button className="btn-ghost justify-center border border-stone-300" onClick={() => printReceipt(done.id, "recibo")}><Printer className="h-4 w-4" /> Recibo</button>
+              <button className="btn-ghost justify-center border border-stone-300" onClick={() => printReceipt(done.id, "pedido")}><Printer className="h-4 w-4" /> Pedido</button>
+            </div>
             <button className="btn-primary w-full py-3" autoFocus onClick={() => setDone(null)}>Nova venda</button>
           </div>
         )}

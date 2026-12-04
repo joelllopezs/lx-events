@@ -2,8 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Gift, Utensils } from "lucide-react";
+import { Gift, Printer, Utensils } from "lucide-react";
 import { Modal, toast } from "@/components/ui";
+import { printReceipt } from "@/lib/print";
 import { brl } from "@/lib/utils";
 import { cancelSaleAction } from "./actions";
 
@@ -71,6 +72,11 @@ export function SaleDetail({ sale }: { sale: SaleVM }) {
           {sale.status === "CANCELED" && (
             <p className="rounded-lg bg-red-50 px-3 py-2 text-red-800">Cancelada em {sale.canceledAt}. Motivo: {sale.cancelReason}</p>
           )}
+          <div className="grid grid-cols-3 gap-2">
+            <button className="btn-ghost justify-center border border-stone-300" onClick={() => printReceipt(sale.id, "recibo")}><Printer className="h-4 w-4" /> Recibo</button>
+            <button className="btn-ghost justify-center border border-stone-300" onClick={() => printReceipt(sale.id, "pedido")}><Printer className="h-4 w-4" /> Pedido</button>
+            <a className="btn-ghost justify-center border border-stone-300" href={`/recibo/${sale.id}`} target="_blank" rel="noreferrer">Visualizar</a>
+          </div>
           {sale.canCancel && sale.status === "COMPLETED" && (
             <button className="btn-ghost w-full border-red-300 text-red-700 hover:bg-red-50" onClick={() => setConfirming(true)}>Cancelar venda</button>
           )}

@@ -211,6 +211,84 @@ async function main() {
     check("T15b nenhum estoque negativo", neg.n === 0);
   }
 
+  // T16 – recibo: acesso, conteúdo e configurações
+  {
+    const rec = await import("../src/lib/receipt");
+    const cfg = await import("../src/app/(app)/configuracoes/actions");
+    const { fmtQty } = await import("../src/lib/receipt-config");
+    const asUser = async (u: { id: string }, role: "ADMIN" | "MANAGER" | "OPERATOR", permissions: string[]) => ({ id: u.id, name: "x", username: "x", role, permissions });
+    const pa = await mkProduct("recibo-a", 50, 8);
+    const pk = await mkProduct("recibo-kg", 50, 20);
+    await db.execute(sql`update cash_registers set status='CLOSED', closed_at=now() where status='OPEN'`);
+    await run(op1.token, () => pdv.openCashAction("0"));
+    const r1 = await sale(op1.token, [{ productId: pa.id, quantity: 2 }, { productId: pk.id, quantity: 0.25 }], { paymentMethod: "CASH", amountReceived: 50 });
+    const id1 = r1.ok ? r1.data!.id : "";
+    const own = await rec.loadReceiptSale(await asUser(op1, "OPERATOR", ["pdv"]), id1);
+    check("T16 autor carrega o próprio recibo", !!own && own.items.length === 2 && own.total === 21 && own.change === 29, own ? `total=${own.total}, troco=${own.change}` : "null");
+    const other = await rec.loadReceiptSale(await asUser(op2, "OPERATOR", ["vendas", "pdv"]), id1);
+    check("T16b outro operador NÃO carrega recibo alheio", other === null);
+    const mgrNo = await rec.loadReceiptSale(await asUser(mgr, "MANAGER", ["vendas", "cancelar_vendas"]), id1);
+    check("T16c gerente sem 'ver todas as vendas' NÃO carrega recibo alheio", mgrNo === null);
+    const mgrYes = await rec.loadReceiptSale(await asUser(mgr, "MANAGER", ["vendas", "ver_todas_vendas"]), id1);
+    check("T16d gerente com 'ver todas' carrega", !!mgrYes);
+    const adm = await rec.loadReceiptSale(await asUser(admin, "ADMIN", []), id1);
+    check("T16e administrador carrega", !!adm);
+    check("T16f id inválido / inexistente devolve null", (await rec.loadReceiptSale(await asUser(admin, "ADMIN", []), "nao-e-id")) === null && (await rec.loadReceiptSale(await asUser(admin, "ADMIN", []), uuid())) === null);
+    const rb = await sale(op1.token, [{ productId: pa.id, quantity: 1 }], { saleMode: "BONUS", paymentMethod: null });
+    // operador sem bonificação é barrado: usa admin para criar a bonificação
+    const rbAdm = await sale(admin.token, [{ productId: pa.id, quantity: 1 }], { saleMode: "BONUS", paymentMethod: null });
+    const bonus = rbAdm.ok ? await rec.loadReceiptSale(await asUser(admin, "ADMIN", []), rbAdm.data!.id) : null;
+    check("T16g bonificação: item marcado e texto sem pagamento", !!bonus && bonus.items[0].kind === "BONUS" && /Bonificação/.test(bonus.methodLabel) && bonus.total === 0, bonus ? bonus.methodLabel : "null");
+    void rb;
+    await run(admin.token, () => vendas.cancelSaleAction(id1, "teste de recibo"));
+    const canc = await rec.loadReceiptSale(await asUser(admin, "ADMIN", []), id1);
+    check("T16h venda cancelada traz status e motivo", canc?.status === "CANCELED" && canc.cancelReason === "teste de recibo");
+    check("T16i fmtQty", fmtQty(2) === "2" && fmtQty(1.5) === "1,5" && fmtQty(0.125) === "0,125" && fmtQty(0.1 + 0.2) === "0,3", [fmtQty(2), fmtQty(1.5), fmtQty(0.1 + 0.2)].join(" "));
+
+    const good = { name: "Lanchonete do Zé", doc: "12.345.678/0001-90", address: "Rua A, 10", phone: "(14) 99999-0000", footer: "Volte sempre", width: "58", autoPrint: true, showOperator: false };
+    const s1 = await run(admin.token, () => cfg.saveReceiptSettingsAction(good));
+    const loaded = await rec.getReceiptSettings();
+    check("T17 admin salva dados do recibo e eles voltam iguais", s1.ok && loaded.name === good.name && loaded.width === "58" && loaded.autoPrint === true && loaded.showOperator === false, JSON.stringify(loaded).slice(0, 90));
+    check("T17b operador não altera dados do recibo", !(await run(op1.token, () => cfg.saveReceiptSettingsAction(good))).ok);
+    check("T17c largura inválida é rejeitada", !(await run(admin.token, () => cfg.saveReceiptSettingsAction({ ...good, width: "100" }))).ok);
+    check("T17d nome gigante é rejeitado", !(await run(admin.token, () => cfg.saveReceiptSettingsAction({ ...good, name: "x".repeat(500) }))).ok);
+    check("T17e nome vazio é rejeitado", !(await run(admin.token, () => cfg.saveReceiptSettingsAction({ ...good, name: "  " }))).ok);
+
+    // T18 – renderização real da página (HTML)
+    try {
+      const { renderToStaticMarkup } = await import("react-dom/server");
+      const page = (await import("../src/app/recibo/[id]/page")).default;
+      const render = async (user: typeof admin, id: string, sp: Record<string, string>) => {
+        const el = await run(user.token, () => page({ params: Promise.resolve({ id }), searchParams: Promise.resolve(sp) }));
+        return renderToStaticMarkup(el as never);
+      };
+      const html = await render(admin, id1, { tipo: "recibo" });
+      check("T18 HTML do recibo: dados, aviso não fiscal, cancelada, 58mm", html.includes("Lanchonete do Zé") && html.includes("12.345.678/0001-90") && html.includes("CUPOM NÃO FISCAL") && html.includes("VENDA CANCELADA") && html.includes("size: 58mm"));
+      check("T18b atendente oculto quando desativado", !html.includes("Atendente:"));
+      const ped = await render(admin, id1, { tipo: "pedido", w: "80" });
+      check("T18c pedido não mostra preços nem pagamento", ped.includes("PEDIDO") && !ped.includes("R$") && !ped.includes("Pagamento") && ped.includes("size: 80mm"));
+      const emb = await render(admin, id1, { embed: "1" });
+      check("T18d modo embed sem botões de tela", !emb.includes("Imprimir"));
+      let denied = "";
+      try { await render(op2, id1, {}); } catch (e) { denied = String((e as Error).message); }
+      check("T18e página de recibo alheio dá 404", /NEXT_NOT_FOUND|not.?found/i.test(denied), denied.slice(0, 60));
+      const html2 = await render(admin, "teste", { tipo: "recibo" });
+      check("T18f recibo de teste renderiza com bonificação/degustação", html2.includes("BONIFICAÇÃO") && html2.includes("DEGUSTAÇÃO"));
+    } catch (e) {
+      check("T18 renderização da página", false, String((e as Error).message).slice(0, 160));
+    }
+  }
+
+  // T19 – cabeçalhos: o recibo é impresso em iframe do mesmo site, então não pode haver DENY / frame-ancestors 'none'
+  {
+    // @ts-expect-error next.config.mjs não tem tipos
+    const cfg = (await import("../next.config.mjs")).default as { headers: () => Promise<{ headers: { key: string; value: string }[] }[]> };
+    const hs = (await cfg.headers())[0].headers;
+    const xfo = hs.find((h) => h.key === "X-Frame-Options")?.value;
+    const csp = hs.find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    check("T19 cabeçalhos permitem iframe do mesmo site (impressão) mas não de outros", xfo === "SAMEORIGIN" && csp.includes("frame-ancestors 'self'") && !csp.includes("frame-ancestors 'none'"), `${xfo} | ${csp.slice(0, 40)}`);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passaram`);
   await pool.end();

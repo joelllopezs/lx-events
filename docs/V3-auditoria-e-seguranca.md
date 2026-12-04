@@ -1,6 +1,6 @@
 # V3 — Auditoria de bugs e segurança
 
-Método: leitura do código crítico (vendas, estoque, caixa, exportação, autenticação) e testes com as ações reais do app contra um Postgres local, com concorrência. Resultado: 30/30 testes passando (`npm run test:stress`).
+Método: leitura do código crítico (vendas, estoque, caixa, exportação, autenticação) e testes com as ações reais do app contra um Postgres local, com concorrência. Resultado: 30/30 testes passando (a suíte cresceu para 50 na V4) (`npm run test:stress`).
 
 ## 1. Bugs de concorrência e dinheiro
 
@@ -20,7 +20,7 @@ Método: leitura do código crítico (vendas, estoque, caixa, exportação, aute
 - **JWT:** verificação fixa em `HS256`.
 - **Imagem do produto:** só `http://` ou `https://` (bloqueia `javascript:` e `data:`).
 - **Senhas:** mínimo 8 caracteres (novos usuários e seed). `db:seed` não redefine a senha do admin existente; para redefinir use `RESET_ADMIN_PASSWORD=true`.
-- **Cabeçalhos HTTP** (`next.config.mjs`): `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, CSP com `frame-ancestors 'none'`, `base-uri`, `form-action` e `object-src`. O CSP não restringe `script-src` de propósito (o Next injeta scripts inline).
+- **Cabeçalhos HTTP** (`next.config.mjs`): `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, CSP com `frame-ancestors 'self'`, `base-uri`, `form-action` e `object-src`. O CSP não restringe `script-src` de propósito (o Next injeta scripts inline).
 - **Nada de SQL injection:** todas as consultas são parametrizadas (Drizzle).
 
 ## 3. Robustez de entrada
