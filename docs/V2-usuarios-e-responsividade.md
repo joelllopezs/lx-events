@@ -44,7 +44,7 @@ A tela **Usuários** é exclusiva de administrador (`requireAdmin`).
 - Vendas: no celular a tabela mostra Código, Data, Total e Pagamento; colunas secundárias aparecem em telas maiores. Filtros em grade.
 - Usuários: cartões no celular, tabela em telas maiores.
 - Campos com fonte de 16px no celular (evita zoom automático no iOS), modais e avisos respeitando as bordas da tela.
-- **Pendente:** Produtos, Estoque, Movimentações, Bonificações e Caixa ainda usam rolagem horizontal no celular.
+- As demais listas viraram cartões no celular na V5 (ver `docs/V5-tabelas-no-celular.md`).
 
 ## 5. Arquivos principais
 

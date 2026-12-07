@@ -48,7 +48,28 @@ export default async function MovimentacoesPage({ searchParams }: { searchParams
         <button className="btn-ghost">Filtrar</button>
       </form>
 
-      <div className="card overflow-x-auto">
+      <ul className="space-y-3 md:hidden">
+        {rows.length === 0 && <li className="card px-4 py-8 text-center text-sm text-stone-500">Nenhuma movimentação registrada.</li>}
+        {rows.map(({ m, product, user }) => {
+          const q = Number(m.quantity);
+          return (
+            <li key={m.id} className="card p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{product}</p>
+                  <p className="text-xs text-stone-500">{LABELS[m.movementType]}</p>
+                </div>
+                <p className={`shrink-0 text-lg font-semibold tabular-nums ${q < 0 ? "text-red-700" : "text-green-700"}`}>{q > 0 ? `+${q}` : q}</p>
+              </div>
+              <p className="mt-1 text-sm tabular-nums text-stone-600">Saldo: {Number(m.previousBalance)} → {Number(m.newBalance)}</p>
+              <p className="mt-1 text-xs text-stone-500">{m.createdAt.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} · {user ?? "—"}</p>
+              {m.notes && <p className="mt-1 text-xs text-stone-500">Obs.: {m.notes}</p>}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="card hidden overflow-x-auto md:block">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-stone-200 text-stone-500">
             <tr>

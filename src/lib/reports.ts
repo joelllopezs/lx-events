@@ -53,7 +53,7 @@ export const REPORTS: Record<string, ReportDef> = {
         columns: [
           { h: "Código", w: 11 }, { h: "Data e hora", t: "date" }, { h: "Situação", w: 12 },
           { h: "Pagamento", w: 22 }, { h: "Produtos", w: 50 }, { h: "Qtd. itens", t: "qty" },
-          { h: "Subtotal", t: "money" }, { h: "Desconto", t: "money" }, { h: "Total", t: "money" },
+          { h: "Subtotal", t: "money" }, { h: "Desconto", t: "money" }, { h: "Taxa de serviço", t: "money" }, { h: "Total", t: "money" },
           { h: "Recebido", t: "money" }, { h: "Troco", t: "money" }, { h: "Responsável" },
           { h: "Cancelada em", t: "date" }, { h: "Motivo do cancelamento", w: 30 },
         ],
@@ -64,7 +64,7 @@ export const REPORTS: Record<string, ReportDef> = {
             paymentLabel(s.paymentMethod, its.map((x) => x.i)),
             its.map(({ i, name }) => `${n(i.quantity)}× ${name}${i.isBonus ? " (brinde)" : i.isTasting ? " (degustação)" : ""}`).join(", "),
             its.reduce((t, { i }) => t + n(i.quantity), 0),
-            n(s.subtotal), n(s.discount), n(s.total),
+            n(s.subtotal), n(s.discount), n(s.serviceFee), n(s.total),
             s.amountReceived === null ? null : n(s.amountReceived),
             s.changeAmount === null ? null : n(s.changeAmount),
             u ?? "—", s.canceledAt, s.cancelReason,

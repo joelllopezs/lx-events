@@ -6,6 +6,7 @@ import { first } from "@/lib/params";
 import { fmtQty } from "@/lib/receipt-config";
 import { getReceiptSettings, loadReceiptSale, sampleSale, type ReceiptSale } from "@/lib/receipt";
 import { brl } from "@/lib/utils";
+import { receiptCss } from "@/lib/receipt-css";
 import { PrintControls } from "./controls";
 
 export const dynamic = "force-dynamic";
@@ -32,26 +33,8 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
   const w = first(sp.w) === "58" ? "58" : first(sp.w) === "80" ? "80" : settings.width;
   const embed = first(sp.embed) === "1";
   const auto = first(sp.auto) === "1";
-  const content = w === "58" ? 48 : 72;
-  const fs = w === "58" ? 11 : 12;
 
-  const css = `
-    @page { size: ${w}mm auto; margin: 0; }
-    html, body { margin: 0; background: ${embed ? "#fff" : "#e7e5e4"}; }
-    .paper { width: ${content}mm; margin: 0 auto; background: #fff; color: #000; padding: 3mm 2mm 6mm;
-      font-family: ui-monospace, "Courier New", monospace; font-size: ${fs}px; line-height: 1.35; box-sizing: content-box; }
-    .paper * { box-sizing: border-box; }
-    .center { text-align: center; } .bold { font-weight: 700; }
-    .row { display: flex; justify-content: space-between; gap: 6px; }
-    .row > span:last-child { text-align: right; white-space: nowrap; }
-    .sep { border-top: 1px dashed #000; margin: 5px 0; }
-    .big { font-size: ${fs + 6}px; } .huge { font-size: ${fs + 14}px; }
-    .tag { border: 1px solid #000; padding: 0 3px; font-size: ${fs - 2}px; }
-    .box { border: 2px solid #000; text-align: center; padding: 3px; margin: 5px 0; font-weight: 700; }
-    .item-name { word-break: break-word; }
-    @media screen { .paper { margin-top: ${embed ? 0 : 8}px; box-shadow: 0 2px 12px rgba(0,0,0,.18); } }
-    @media print { html, body { background: #fff !important; } .no-print { display: none !important; } .paper { box-shadow: none; margin: 0; } }
-  `;
+  const css = receiptCss({ w, embed });
 
   return (
     <>
@@ -78,6 +61,7 @@ function Receipt({ sale, s }: { sale: ReceiptSale; s: Awaited<ReturnType<typeof 
       {canceled && <div className="box">*** VENDA CANCELADA ***</div>}
       <div className="sep" />
       <div className="row"><span>Venda {saleCode(sale.number)}</span><span>{fmtDateTime(sale.createdAt)}</span></div>
+      {sale.tabLabel && <div>Comanda: {sale.tabLabel}</div>}
       {s.showOperator && <div>Atendente: {sale.operator}</div>}
       <div className="sep" />
       {sale.items.map((it, i) => (
@@ -94,10 +78,9 @@ function Receipt({ sale, s }: { sale: ReceiptSale; s: Awaited<ReturnType<typeof 
         </div>
       ))}
       <div className="sep" />
-      {sale.discount > 0 && (<>
-        <div className="row"><span>Subtotal</span><span>{brl(sale.subtotal)}</span></div>
-        <div className="row"><span>Desconto</span><span>-{brl(sale.discount)}</span></div>
-      </>)}
+      {(sale.discount > 0 || sale.serviceFee > 0) && <div className="row"><span>Subtotal</span><span>{brl(sale.subtotal)}</span></div>}
+      {sale.discount > 0 && <div className="row"><span>Desconto</span><span>-{brl(sale.discount)}</span></div>}
+      {sale.serviceFee > 0 && <div className="row"><span>Taxa de serviço</span><span>{brl(sale.serviceFee)}</span></div>}
       <div className="row bold big"><span>TOTAL</span><span>{brl(sale.total)}</span></div>
       <div className="sep" />
       <div className="row"><span>Pagamento</span><span>{sale.methodLabel}</span></div>
@@ -120,7 +103,8 @@ function Order({ sale }: { sale: ReceiptSale }) {
   return (
     <>
       <div className="center bold">PEDIDO</div>
-      <div className="center bold huge">{saleCode(sale.number)}</div>
+      <div className="center bold huge">{sale.tabLabel ?? saleCode(sale.number)}</div>
+      {sale.tabLabel && <div className="center">{saleCode(sale.number)}</div>}
       <div className="center">{fmtDateTime(sale.createdAt)}</div>
       {canceled && <div className="box">*** CANCELADO ***</div>}
       <div className="sep" />

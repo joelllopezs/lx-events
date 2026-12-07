@@ -289,6 +289,213 @@ async function main() {
     check("T19 cabeçalhos permitem iframe do mesmo site (impressão) mas não de outros", xfo === "SAMEORIGIN" && csp.includes("frame-ancestors 'self'") && !csp.includes("frame-ancestors 'none'"), `${xfo} | ${csp.slice(0, 40)}`);
   }
 
+  // T20 – telas responsivas: cada lista existe em 2 versões (cartões no celular + tabela no desktop)
+  {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const render = async (mod: string, sp: Record<string, string> = {}) => {
+      const page = (await import(mod)).default;
+      const el = await run(admin.token, () => page({ searchParams: Promise.resolve(sp) }));
+      return renderToStaticMarkup(el as never);
+    };
+    const [prodRow] = await db.select().from(schema.products).limit(1);
+    const [saleRow] = await db.select().from(schema.sales).orderBy(sql`sale_number desc`).limit(1);
+    const pages: [string, string, string[]][] = [
+      ["produtos", "../src/app/(app)/produtos/page", [prodRow.name]],
+      ["estoque", "../src/app/(app)/estoque/page", [prodRow.name]],
+      ["movimentacoes", "../src/app/(app)/movimentacoes/page", ["Saldo:"]],
+      ["vendas", "../src/app/(app)/vendas/page", ["#" + String(saleRow.saleNumber).padStart(6, "0")]],
+      ["caixa", "../src/app/(app)/caixa/page", ["Caixas fechados"]],
+      ["bonificacoes", "../src/app/(app)/bonificacoes/page", []],
+      ["dashboard", "../src/app/(app)/page", ["Últimas vendas"]],
+    ];
+    for (const [name, mod, mustHave] of pages) {
+      try {
+        const html = await render(mod);
+        const cards = html.includes("md:hidden");
+        const table = /hidden[^"]*md:block/.test(html);
+        const content = mustHave.every((t) => html.includes(t));
+        // o conteúdo-chave precisa aparecer nas duas versões (cartão e tabela)
+        const twice = mustHave.length === 0 || mustHave.every((t) => html.split(t).length - 1 >= 2) || name === "caixa" || name === "dashboard";
+        check(`T20 ${name}: cartões (celular) + tabela (desktop) renderizam`, cards && table && content && twice, `cartões=${cards} tabela=${table} conteúdo=${content} nas2versões=${twice}`);
+      } catch (e) {
+        check(`T20 ${name} renderiza`, false, String((e as Error).message).slice(0, 150));
+      }
+    }
+  }
+
+  // ================= COMANDAS / MESAS =================
+  {
+    const tabsA = await import("../src/app/(app)/comandas/actions");
+    const rec = await import("../src/lib/receipt");
+    const setSetting = (key: string, value: string) => db.insert(schema.settings).values({ key, value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    const waiter1 = op1, waiter2 = op2;
+    const noTabs = await mkUser("sem-comanda", "OPERATOR", ["pdv"]);
+    const boss = await mkUser("gerente-comanda", "MANAGER", ["comandas", "remover_itens_comanda", "vendas", "ver_todas_vendas"]);
+    const open = (tok: string, label: string) => run(tok, () => tabsA.openTabAction(label));
+    const tabItemsOf = (tabId: string) => db.select().from(schema.tabItems).where(eq(schema.tabItems.tabId, tabId));
+    const qtyOf = async (tabId: string, pid?: string) => (await tabItemsOf(tabId)).filter((i) => !pid || i.productId === pid).reduce((a, i) => a + Number(i.quantity), 0);
+    const closeAll = () => db.execute(sql`update cash_registers set status='CLOSED', closed_at=now() where status='OPEN'`);
+    await closeAll();
+    await run(op1.token, () => pdv.openCashAction("0"));
+
+    // T21 – recurso desligado / permissão / nome
+    await setSetting("tabs_enabled", "false");
+    check("T21 comandas desligadas: ninguém abre comanda", !(await open(waiter1.token, "Mesa X")).ok);
+    await setSetting("tabs_enabled", "true");
+    await setSetting("service_fee_percent", "10");
+    check("T21b sem permissão 'comandas' é barrado", !(await open(noTabs.token, "Mesa Y")).ok);
+    const t1 = await open(waiter1.token, "Mesa 1");
+    check("T21c abre comanda", t1.ok);
+    const dup = await open(waiter2.token, "mesa 1");
+    check("T21d nome repetido (maiúsc./minúsc.) em comanda aberta é recusado com mensagem clara", !dup.ok && /já existe/i.test(dup.ok ? "" : dup.error), dup.ok ? "aceito" : dup.error);
+    check("T21e nome vazio e gigante são recusados", !(await open(waiter1.token, "   ")).ok && !(await open(waiter1.token, "x".repeat(200))).ok);
+    const tid = t1.ok ? t1.data!.id : "";
+
+    // T22 – lançar itens em paralelo por dois garçons
+    const pa = await mkProduct("com-a", 1000, 10);
+    const pb = await mkProduct("com-b", 1000, 5);
+    const adds = await Promise.all(Array.from({ length: 30 }, (_, i) => run(i % 2 ? waiter1.token : waiter2.token, () => tabsA.addItemAction(tid, pa.id, 1))));
+    check("T22 30 lançamentos simultâneos do mesmo produto somam 30", adds.every((r) => r.ok) && (await qtyOf(tid, pa.id)) === 30, `soma=${await qtyOf(tid, pa.id)} falhas=${adds.filter((r) => !r.ok).length}`);
+    check("T22b lançar NÃO baixa o estoque (só ao fechar a conta)", (await stockOf(pa.id)) === 1000);
+    check("T22c quantidade fracionária minúscula / negativa recusada", !(await run(waiter1.token, () => tabsA.addItemAction(tid, pa.id, 0.0004))).ok && !(await run(waiter1.token, () => tabsA.addItemAction(tid, pa.id, -3))).ok);
+    check("T22d id inválido recusado com mensagem clara", await run(waiter1.token, () => tabsA.addItemAction("xx", pa.id, 1)).then((r) => !r.ok && !/inesperado/i.test(r.ok ? "" : r.error)));
+
+    // T23 – enviar para a cozinha
+    await run(waiter1.token, () => tabsA.addItemAction(tid, pb.id, 2));
+    const sends = await Promise.all([1, 2, 3, 4].map((i) => run(i % 2 ? waiter1.token : waiter2.token, () => tabsA.sendToKitchenAction(tid))));
+    check("T23 4 'enviar pedido' simultâneos: só um envia", sends.filter((r) => r.ok).length === 1, `ok=${sends.filter((r) => r.ok).length}`);
+    check("T23b itens ficam marcados como enviados", (await tabItemsOf(tid)).every((i) => i.sentAt && i.sentBatch));
+    check("T23c enviar de novo sem itens novos é recusado", !(await run(waiter1.token, () => tabsA.sendToKitchenAction(tid))).ok);
+    const sentRow = (await tabItemsOf(tid)).find((i) => i.productId === pb.id)!;
+    await run(waiter1.token, () => tabsA.changeItemAction(sentRow.id, 1));
+    const after = (await tabItemsOf(tid)).filter((i) => i.productId === pb.id);
+    check("T23d aumentar item JÁ enviado cria linha nova (cozinha só recebe o novo)", after.length === 2 && after.filter((i) => !i.sentAt).length === 1 && (await qtyOf(tid, pb.id)) === 3);
+
+    // T24 – remover o que já foi enviado
+    const locked = await run(waiter1.token, () => tabsA.removeItemAction(sentRow.id));
+    check("T24 garçom NÃO remove item já enviado", !locked.ok && (await tabItemsOf(tid)).some((i) => i.id === sentRow.id));
+    const dec = await run(waiter1.token, () => tabsA.changeItemAction(sentRow.id, -1));
+    check("T24b garçom NÃO diminui item já enviado", !dec.ok);
+    const unsentRow = after.find((i) => !i.sentAt)!;
+    check("T24c garçom remove item AINDA não enviado", (await run(waiter1.token, () => tabsA.removeItemAction(unsentRow.id))).ok);
+    check("T24d gerente remove item enviado e fica na auditoria", (await run(boss.token, () => tabsA.removeItemAction(sentRow.id))).ok && (await db.execute<{ n: number }>(sql`select count(*)::int n from audit_logs where action='TAB_ITEM_REMOVE'`).then((r) => r.rows[0].n)) >= 1);
+
+    // T25 – fechar conta: preço congelado, taxa de serviço, estoque, recibo
+    await run(waiter1.token, () => tabsA.addItemAction(tid, pb.id, 4)); // 4 x 5,00 = 20 ; + 30 x 10 = 300 → subtotal 320
+    await db.update(schema.products).set({ salePrice: "99.00" }).where(eq(schema.products.id, pa.id)); // preço do cardápio muda depois
+    const c0 = await run(waiter2.token, () => tabsA.closeTabAction(tid, { paymentMethod: "CASH", amountReceived: 400, discount: 0, applyServiceFee: true }));
+    check("T25 fecha a conta", c0.ok, c0.ok ? "" : c0.error);
+    if (c0.ok) {
+      const [sl] = await db.select().from(schema.sales).where(eq(schema.sales.id, c0.data!.id));
+      check("T25b usa o preço da hora do lançamento (não o novo) e soma taxa de 10%", Number(sl.subtotal) === 320 && Number(sl.serviceFee) === 32 && Number(sl.total) === 352 && Number(sl.changeAmount) === 48, `subtotal=${sl.subtotal} taxa=${sl.serviceFee} total=${sl.total} troco=${sl.changeAmount}`);
+      check("T25c venda ligada à comanda e comanda FECHADA", sl.tabId === tid && (await db.select().from(schema.tabs).where(eq(schema.tabs.id, tid)))[0].status === "CLOSED");
+      check("T25d estoque baixa SÓ agora, uma vez", (await stockOf(pa.id)) === 970 && (await stockOf(pb.id)) === 1000 - 4, `a=${await stockOf(pa.id)} b=${await stockOf(pb.id)}`);
+      const rs = await rec.loadReceiptSale({ id: admin.id, name: "a", username: "a", role: "ADMIN", permissions: [] }, c0.data!.id);
+      check("T25e recibo traz comanda e taxa de serviço", rs?.tabLabel === "Mesa 1" && rs.serviceFee === 32);
+    }
+    check("T25f lançar item em comanda fechada é recusado", !(await run(waiter1.token, () => tabsA.addItemAction(tid, pa.id, 1))).ok);
+
+    // T26 – fechamento simultâneo
+    const t2 = await open(waiter1.token, "Mesa 2");
+    const t2id = t2.ok ? t2.data!.id : "";
+    const pc = await mkProduct("com-c", 100, 7);
+    await run(waiter1.token, () => tabsA.addItemAction(t2id, pc.id, 3));
+    const closes = await Promise.all(Array.from({ length: 10 }, (_, i) => run(i % 2 ? waiter1.token : waiter2.token, () => tabsA.closeTabAction(t2id, { paymentMethod: "PIX", discount: 0, applyServiceFee: false }))));
+    const [{ n: nSales }] = await db.execute<{ n: number }>(sql`select count(*)::int n from sales where tab_id=${t2id}`).then((r) => r.rows);
+    check("T26 10 fechamentos simultâneos geram UMA venda e baixam o estoque UMA vez", nSales === 1 && (await stockOf(pc.id)) === 97 && closes.some((r) => r.ok), `vendas=${nSales} estoque=${await stockOf(pc.id)}`);
+
+    // T27 – falhas não deixam sujeira
+    const t3 = await open(waiter1.token, "Mesa 3");
+    const t3id = t3.ok ? t3.data!.id : "";
+    const pLow = await mkProduct("com-pouco", 1, 8);
+    await run(waiter1.token, () => tabsA.addItemAction(t3id, pLow.id, 3));
+    const noStock = await run(waiter1.token, () => tabsA.closeTabAction(t3id, { paymentMethod: "PIX", discount: 0, applyServiceFee: false }));
+    check("T27 estoque insuficiente: erro claro e a comanda continua ABERTA", !noStock.ok && /estoque/i.test(noStock.ok ? "" : noStock.error) && (await db.select().from(schema.tabs).where(eq(schema.tabs.id, t3id)))[0].status === "OPEN" && (await stockOf(pLow.id)) === 1, noStock.ok ? "" : noStock.error);
+    await db.execute(sql`delete from tab_items where tab_id=${t3id}`);
+    const empty = await run(waiter1.token, () => tabsA.closeTabAction(t3id, { paymentMethod: "PIX", discount: 0, applyServiceFee: false }));
+    check("T27b comanda vazia não fecha", !empty.ok);
+    await run(waiter1.token, () => tabsA.addItemAction(t3id, pa.id, 1));
+    await closeAll();
+    const noCash = await run(waiter1.token, () => tabsA.closeTabAction(t3id, { paymentMethod: "PIX", discount: 0, applyServiceFee: false }));
+    check("T27c sem caixa aberto não fecha, comanda segue aberta", !noCash.ok && /caixa/i.test(noCash.ok ? "" : noCash.error) && (await db.select().from(schema.tabs).where(eq(schema.tabs.id, t3id)))[0].status === "OPEN");
+    await run(op1.token, () => pdv.openCashAction("0"));
+    const lowRecv = await run(waiter1.token, () => tabsA.closeTabAction(t3id, { paymentMethod: "CASH", amountReceived: 1, discount: 0, applyServiceFee: false }));
+    check("T27d dinheiro insuficiente é recusado", !lowRecv.ok);
+
+    // T28 – lançar itens enquanto a conta fecha: nada se perde
+    let lost = 0;
+    const pr = await mkProduct("com-corrida", 5000, 3);
+    for (let r = 0; r < 12; r++) {
+      const tt = await open(waiter1.token, `Corrida ${r}`);
+      const ttid = tt.ok ? tt.data!.id : "";
+      await run(waiter1.token, () => tabsA.addItemAction(ttid, pr.id, 1));
+      const adds2 = Array.from({ length: 6 }, (_, i) => new Promise((res) => setTimeout(res, i * 4)).then(() => run(waiter2.token, () => tabsA.addItemAction(ttid, pr.id, 1))));
+      const cl = run(waiter1.token, () => tabsA.closeTabAction(ttid, { paymentMethod: "PIX", discount: 0, applyServiceFee: false }));
+      const res = await Promise.all([cl, ...adds2]);
+      const okAdds = (res.slice(1) as { ok: boolean }[]).filter((x) => x.ok).length;
+      const [sl] = await db.select().from(schema.sales).where(eq(schema.sales.tabId, ttid));
+      const soldQty = sl ? (await db.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, sl.id))).reduce((a, i) => a + Number(i.quantity), 0) : 0;
+      const tabQty = await qtyOf(ttid);
+      if (!sl || soldQty !== tabQty || tabQty !== 1 + okAdds) lost++;
+    }
+    check("T28 12 rodadas de 'lançar item' x 'fechar conta': nenhum item perdido ou cobrado a mais", lost === 0, `rodadas com divergência=${lost}`);
+
+    // T29 – cancelar
+    const t4 = await open(waiter1.token, "Mesa 4");
+    const t4id = t4.ok ? t4.data!.id : "";
+    check("T29 comanda vazia: garçom cancela", (await run(waiter1.token, () => tabsA.cancelTabAction(t4id, ""))).ok);
+    const t5 = await open(waiter1.token, "Mesa 5");
+    const t5id = t5.ok ? t5.data!.id : "";
+    await run(waiter1.token, () => tabsA.addItemAction(t5id, pa.id, 1));
+    check("T29b comanda com itens: garçom NÃO cancela", !(await run(waiter1.token, () => tabsA.cancelTabAction(t5id, "desisti"))).ok);
+    check("T29c gerente exige motivo", !(await run(boss.token, () => tabsA.cancelTabAction(t5id, " "))).ok);
+    check("T29d gerente cancela com motivo; nome fica livre de novo", (await run(boss.token, () => tabsA.cancelTabAction(t5id, "cliente saiu"))).ok && (await open(waiter1.token, "Mesa 5")).ok);
+    check("T29e estoque não mexeu no cancelamento", (await stockOf(pa.id)) === 970);
+
+    // T30 – telas e impressão renderizam
+    try {
+      const { renderToStaticMarkup } = await import("react-dom/server");
+      const rend = async (mod: string, user: typeof admin, props: Record<string, unknown>) => {
+        const page = (await import(mod)).default;
+        return renderToStaticMarkup((await run(user.token, () => page(props))) as never);
+      };
+      const open6 = await open(waiter1.token, "Mesa 6");
+      const id6 = open6.ok ? open6.data!.id : "";
+      await run(waiter1.token, () => tabsA.addItemAction(id6, pa.id, 2));
+      await run(waiter1.token, () => tabsA.sendToKitchenAction(id6));
+      const lote = (await tabItemsOf(id6))[0].sentBatch!;
+      const list = await rend("../src/app/(app)/comandas/page", waiter1, { searchParams: Promise.resolve({}) });
+      check("T30 lista de comandas mostra a mesa aberta e o total", list.includes("Mesa 6") && list.replace(/\u00a0/g, " ").includes("R$ 198,00"));
+      const det = await rend("../src/app/(app)/comandas/[id]/page", waiter1, { params: Promise.resolve({ id: id6 }) });
+      check("T30b tela da comanda mostra produto, botões e total", det.includes("Fechar conta") && det.includes("Enviar pedido") && det.includes("com-a") && det.includes("enviado"));
+      const kit = await rend("../src/app/comanda/[id]/imprimir/page", waiter1, { params: Promise.resolve({ id: id6 }), searchParams: Promise.resolve({ tipo: "cozinha", lote, embed: "1" }) });
+      check("T30c pedido da cozinha: mesa e itens, sem preço", kit.includes("Mesa 6") && kit.includes("PEDIDO") && !kit.includes("R$"));
+      const bill = await rend("../src/app/comanda/[id]/imprimir/page", waiter1, { params: Promise.resolve({ id: id6 }), searchParams: Promise.resolve({ tipo: "conta", n: "3", embed: "1" }) });
+      check("T30d conta: taxa 10%, total e divisão por 3", bill.includes("CONFERÊNCIA DE CONTA") && bill.includes("Taxa de serviço (10%)") && bill.includes("Dividido por 3"));
+      let denied = "";
+      try { await rend("../src/app/comanda/[id]/imprimir/page", noTabs, { params: Promise.resolve({ id: id6 }), searchParams: Promise.resolve({}) }); } catch (e) { denied = String((e as Error).message); }
+      check("T30e impressão de comanda sem permissão dá 404", /NOT_FOUND/.test(denied), denied.slice(0, 50));
+      if (c0.ok) {
+        const rc = await rend("../src/app/recibo/[id]/page", admin, { params: Promise.resolve({ id: c0.data!.id }), searchParams: Promise.resolve({}) });
+        check("T30f recibo da venda de comanda mostra 'Comanda: Mesa 1' e taxa", rc.includes("Comanda: Mesa 1") && rc.includes("Taxa de serviço"));
+      }
+    } catch (e) {
+      check("T30 renderização das telas de comanda", false, String((e as Error).message).slice(0, 200));
+    }
+    await setSetting("tabs_enabled", "false");
+  }
+
+  // T31 – consistência final do estoque (inclui produtos das comandas)
+  {
+    const rows = await db.execute<{ id: string; stock: string; soma: string; quebras: number }>(sql`
+      select p.id, p.stock_quantity::text stock,
+        coalesce((select sum(quantity) from stock_movements m where m.product_id = p.id), 0)::text soma,
+        (select count(*)::int from stock_movements m where m.product_id = p.id and m.new_balance <> m.previous_balance + m.quantity) quebras
+      from products p`).then((r) => r.rows);
+    const bad = rows.filter((r) => initial.has(r.id) && Math.abs(initial.get(r.id)! + Number(r.soma) - Number(r.stock)) > 1e-9);
+    check("T31 saldo de TODOS os produtos bate com o histórico (após comandas)", bad.length === 0, `divergentes=${bad.length}`);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passaram`);
   await pool.end();

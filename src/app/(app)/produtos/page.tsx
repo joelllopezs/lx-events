@@ -47,7 +47,33 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
         <input name="q" defaultValue={q} placeholder="Buscar por nome ou código" className="input max-w-sm" />
       </form>
 
-      <div className="card overflow-x-auto">
+      <ul className="space-y-3 md:hidden">
+        {rows.length === 0 && <li className="card px-4 py-8 text-center text-sm text-stone-500">Nenhum produto encontrado. Use “Novo produto” para cadastrar o primeiro.</li>}
+        {rows.map(({ p, category }) => {
+          const low = Number(p.stockQuantity) <= Number(p.minimumStock);
+          return (
+            <li key={p.id} className={`card p-4 ${p.active ? "" : "opacity-60"}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{p.name}</p>
+                  <p className="truncate text-xs text-stone-500">{p.sku} · {category ?? "Sem categoria"}</p>
+                </div>
+                <p className="shrink-0 font-semibold tabular-nums">{brl(p.salePrice)}</p>
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2 text-sm">
+                <span className="tabular-nums">Estoque: {Number(p.stockQuantity)} {p.unit}{p.active && low && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Baixo</span>}</span>
+                <span className="text-xs text-stone-500">{p.active ? "Ativo" : "Inativo"}</span>
+              </div>
+              <div className="mt-3 flex justify-end gap-2">
+                <ProductDialog categories={activeCats} product={{ ...p, description: p.description, imageUrl: p.imageUrl }} />
+                <ToggleProductButton id={p.id} name={p.name} active={p.active} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="card hidden overflow-x-auto md:block">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-stone-200 text-stone-500">
             <tr>

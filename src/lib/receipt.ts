@@ -31,7 +31,8 @@ export type ReceiptSale = {
   id: string; number: number; createdAt: Date; status: "COMPLETED" | "CANCELED";
   canceledAt: Date | null; cancelReason: string | null;
   operator: string; method: string | null; methodLabel: string;
-  subtotal: number; discount: number; total: number; received: number | null; change: number | null;
+  subtotal: number; discount: number; serviceFee: number; total: number; received: number | null; change: number | null;
+  tabLabel: string | null;
   items: ReceiptItem[];
 };
 
@@ -46,6 +47,7 @@ export async function loadReceiptSale(user: SessionUser, saleId: string): Promis
   const [s] = await db.select().from(schema.sales).where(eq(schema.sales.id, saleId));
   if (!s || !canSeeSale(user, s.createdBy)) return null;
   const [op] = await db.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, s.createdBy));
+  const [tab] = s.tabId ? await db.select({ label: schema.tabs.label }).from(schema.tabs).where(eq(schema.tabs.id, s.tabId)) : [];
   const items = await db
     .select({ i: schema.saleItems, name: schema.products.name, unit: schema.products.unit })
     .from(schema.saleItems)
@@ -60,7 +62,8 @@ export async function loadReceiptSale(user: SessionUser, saleId: string): Promis
     methodLabel: s.paymentMethod
       ? PAYMENT_LABELS[s.paymentMethod]
       : all.length > 0 && all.every((i) => i.isTasting) ? "Degustação (sem pagamento)" : "Bonificação (sem pagamento)",
-    subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total),
+    subtotal: Number(s.subtotal), discount: Number(s.discount), serviceFee: Number(s.serviceFee), total: Number(s.total),
+    tabLabel: tab?.label ?? null,
     received: s.amountReceived === null ? null : Number(s.amountReceived),
     change: s.changeAmount === null ? null : Number(s.changeAmount),
     items: items.map(({ i, name, unit }) => ({
@@ -74,7 +77,7 @@ export async function loadReceiptSale(user: SessionUser, saleId: string): Promis
 export function sampleSale(operator: string): ReceiptSale {
   return {
     id: "teste", number: 123, createdAt: new Date(), status: "COMPLETED", canceledAt: null, cancelReason: null,
-    operator, method: "CASH", methodLabel: "Dinheiro", subtotal: 27.5, discount: 2.5, total: 25, received: 30, change: 5,
+    operator, method: "CASH", methodLabel: "Dinheiro", subtotal: 27.5, discount: 2.5, serviceFee: 2.5, total: 27.5, received: 30, change: 2.5, tabLabel: "Mesa 5",
     items: [
       { name: "Café expresso", unit: "UN", qty: 2, unitPrice: 6, total: 12, kind: "SALE" },
       { name: "Pão de queijo", unit: "UN", qty: 3, unitPrice: 4.5, total: 13.5, kind: "SALE" },

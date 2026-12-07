@@ -21,6 +21,9 @@ const stubs: Record<string, unknown> = {
   "next/navigation": {
     redirect: (u: string) => { throw new Error("REDIRECT:" + u); },
     notFound: () => { throw new Error("NEXT_NOT_FOUND"); },
+    useRouter: () => ({ refresh() {}, push() {}, replace() {}, back() {} }),
+    usePathname: () => "/",
+    useSearchParams: () => new URLSearchParams(),
   },
 };
 // "cache" do React só existe no build de servidor; aqui (Node puro) basta memoizar por chamada

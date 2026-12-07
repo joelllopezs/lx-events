@@ -2,6 +2,25 @@
 
 Formato: o que mudou, por que, e o que fazer para atualizar. Detalhes em `docs/`.
 
+## V6 — Comandas / Mesas
+Detalhes: [docs/V6-comandas-e-mesas.md](docs/V6-comandas-e-mesas.md)
+
+**Novo**
+- Comandas/mesas: abrir, lançar itens, enviar pedido para a cozinha (impressão), conta para conferência, fechar conta (vira venda), cancelar, renomear, dividir por pessoas.
+- Taxa de serviço opcional (0–30%), que aparece no recibo, na venda e no relatório.
+- Permissões novas: `comandas` e `remover_itens_comanda`. Recurso desligado por padrão (Configurações → *Usar comandas / mesas*).
+- Núcleo de venda único (`sale-core.ts`) para PDV e comandas.
+- 99 testes (41 novos), inclusive corridas de concorrência.
+
+**Atualizar:** **rodar `npm run db:migrate`** (migração `0003_comandas`).
+
+## V5 — Listas responsivas (celular)
+Detalhes: [docs/V5-tabelas-no-celular.md](docs/V5-tabelas-no-celular.md)
+
+- Produtos, Estoque, Movimentações, Vendas, Bonificações, Caixa e "Últimas vendas" do Dashboard viram **cartões no celular** (sem rolagem lateral) e mantêm a tabela completa em telas maiores.
+- Teste T20 renderiza as páginas reais; 58 testes no total.
+- **Atualizar:** só publicar o código. Sem migração.
+
 ## V4.1 — Correção da impressão no PDV
 - **Corrigido:** os botões Recibo/Pedido da tela "Venda realizada" (e a impressão automática) não imprimiam porque o cabeçalho `X-Frame-Options: DENY` da V3 bloqueava o quadro de impressão. Agora é `SAMEORIGIN` (`frame-ancestors 'self'`); outros sites continuam sem poder embutir o sistema.
 - Plano B: se o quadro não carregar em 5 s, o recibo abre em outra aba e imprime.

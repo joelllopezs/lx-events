@@ -47,7 +47,27 @@ export default async function EstoquePage({ searchParams }: { searchParams: Prom
         <input name="q" defaultValue={q} placeholder="Buscar por nome ou código" className="input max-w-sm" />
       </form>
 
-      <div className="card overflow-x-auto">
+      <ul className="space-y-3 md:hidden">
+        {rows.length === 0 && <li className="card px-4 py-8 text-center text-sm text-stone-500">Nenhum produto ativo encontrado.</li>}
+        {rows.map((p) => {
+          const isLow = Number(p.stockQuantity) <= Number(p.minimumStock);
+          return (
+            <li key={p.id} className="card flex items-center justify-between gap-3 p-4">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{p.name}</p>
+                <p className="truncate text-xs text-stone-500">{p.sku}</p>
+                <p className={`mt-1 text-sm tabular-nums ${isLow ? "font-semibold text-amber-700" : ""}`}>
+                  Saldo: {Number(p.stockQuantity)} {p.unit}
+                  <span className="ml-2 font-normal text-stone-500">· mín. {Number(p.minimumStock)}</span>
+                </p>
+              </div>
+              <StockDialog productId={p.id} name={p.name} current={Number(p.stockQuantity)} unit={p.unit} />
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="card hidden overflow-x-auto md:block">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-stone-200 text-stone-500">
             <tr>

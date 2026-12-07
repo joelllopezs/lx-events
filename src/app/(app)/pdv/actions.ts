@@ -8,8 +8,8 @@ import { audit } from "@/lib/audit";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { AppError, fail, type ActionResult } from "@/lib/errors";
-import { parseDecimal, round } from "@/lib/num";
-import { applyMovement, getSetting } from "@/lib/stock";
+import { parseDecimal } from "@/lib/num";
+import { registerSale, type SaleResult } from "@/lib/sale-core";
 
 async function sessionOrThrow() {
   const u = await getSession();
@@ -56,7 +56,7 @@ const saleSchema = z.object({
   amountReceived: z.number().min(0).max(1_000_000, "Valor recebido inválido.").nullable().optional(),
 });
 
-export type SaleResult = { id: string; saleNumber: number; total: number; change: number | null; duplicate: boolean };
+export type { SaleResult };
 
 export async function createSaleAction(input: unknown): Promise<ActionResult<SaleResult>> {
   let key = "";
@@ -73,102 +73,18 @@ export async function createSaleAction(input: unknown): Promise<ActionResult<Sal
     const dup = await findByKey(key, user.id);
     if (dup) return { ok: true, data: dup };
 
-    const data = await db.transaction(async (tx) => {
-      const [dbUser] = await tx.select().from(schema.users).where(eq(schema.users.id, user.id));
-      if (!dbUser || !dbUser.active) throw new AppError("Usuário inativo.");
-      const canBonus = can(user, "dar_bonificacao");
-      if (d.saleMode !== "NORMAL" && !canBonus) {
-        throw new AppError(`Você não tem permissão para registrar ${d.saleMode === "BONUS" ? "bonificação" : "degustação"}.`);
-      }
-      const isBonus = d.saleMode === "BONUS";
-      const isTasting = d.saleMode === "TASTING";
-
-      // FOR SHARE: o fechamento do caixa (FOR UPDATE) espera as vendas em andamento e
-      // nenhuma venda nova entra num caixa que está sendo fechado.
-      const [cash] = await tx.select().from(schema.cashRegisters).where(eq(schema.cashRegisters.status, "OPEN")).for("share");
-      if (!cash) throw new AppError("Não há caixa aberto. Abra o caixa para vender.");
-
-      // Ordena por produto para evitar deadlock entre vendas simultâneas
-      const items = [...d.items].sort((a, b) => a.productId.localeCompare(b.productId));
-
-      const lines: { productId: string; name: string; qty: number; original: number; applied: number; total: number }[] = [];
-      for (const it of items) {
-        // FOR UPDATE já aqui: o INSERT em sale_items (FK) pegaria uma trava fraca no produto e duas vendas
-        // simultâneas travariam uma à outra (deadlock) ao tentar atualizar o saldo depois.
-        const [p] = await tx.select().from(schema.products).where(eq(schema.products.id, it.productId)).for("update");
-        if (!p) throw new AppError("Produto não encontrado.");
-        if (!p.active) throw new AppError(`"${p.name}" está inativo e não pode ser vendido.`);
-        const original = Number(p.salePrice);
-        const applied = d.saleMode === "NORMAL" ? original : 0;
-        lines.push({ productId: p.id, name: p.name, qty: it.quantity, original, applied, total: round(applied * it.quantity) });
-      }
-
-      const subtotal = round(lines.reduce((s, l) => s + l.total, 0));
-      let discount = round(d.discount);
-      if (d.saleMode !== "NORMAL" && discount > 0) throw new AppError("Bonificação e degustação não aceitam desconto.");
-      if (discount > 0) {
-        if ((await getSetting(tx, "allow_discount")) !== "true") throw new AppError("Desconto não está habilitado.");
-        if (discount > subtotal) throw new AppError("O desconto não pode ser maior que o subtotal.");
-        if (discount === subtotal) throw new AppError("Desconto de 100% não é permitido. Use Bonificação ou Degustação.");
-      }
-      const total = round(subtotal - discount);
-
-      let method = d.paymentMethod;
-      let received: number | null = null;
-      let change: number | null = null;
-      if (total > 0) {
-        if (!method) throw new AppError("Selecione a forma de pagamento.");
-        if (method === "CASH") {
-          received = d.amountReceived ?? 0;
-          if (received < total) throw new AppError("O valor recebido é menor que o total da venda.");
-          change = round(received - total);
-        }
-      } else {
-        method = null; // bonificação/degustação: nada a receber
-      }
-
-      const [sale] = await tx
-        .insert(schema.sales)
-        .values({
-          idempotencyKey: key,
-          cashRegisterId: cash.id,
-          paymentMethod: method,
-          subtotal: subtotal.toFixed(2),
-          discount: discount.toFixed(2),
-          total: total.toFixed(2),
-          amountReceived: received === null ? null : received.toFixed(2),
-          changeAmount: change === null ? null : change.toFixed(2),
-          createdBy: user.id,
-        })
-        .returning({ id: schema.sales.id, saleNumber: schema.sales.saleNumber });
-
-      await tx.insert(schema.saleItems).values(
-        lines.map((l) => ({
-          saleId: sale.id,
-          productId: l.productId,
-          quantity: String(l.qty),
-          originalUnitPrice: l.original.toFixed(2),
-          appliedUnitPrice: l.applied.toFixed(2),
-          total: l.total.toFixed(2),
-          isBonus,
-          isTasting,
-        })),
-      );
-
-      for (const l of lines) {
-        await applyMovement(tx, {
-          productId: l.productId,
-          type: isBonus ? "BONUS_OUT" : isTasting ? "TASTING_OUT" : "SALE_OUT",
-          delta: -l.qty,
-          userId: user.id,
-          referenceId: sale.id,
-          notes: `${isBonus ? "Bonificação" : isTasting ? "Degustação" : "Venda"} #${sale.saleNumber}`,
-        });
-      }
-
-      await audit(user.id, "SALE_CREATE", "sale", sale.id, { number: sale.saleNumber, total, method, mode: d.saleMode }, tx);
-      return { id: sale.id, saleNumber: sale.saleNumber, total, change, duplicate: false } satisfies SaleResult;
-    });
+    const data = await db.transaction((tx) =>
+      registerSale(tx, {
+        userId: user.id,
+        canBonus: can(user, "dar_bonificacao"),
+        key,
+        items: d.items,
+        mode: d.saleMode,
+        discount: d.discount,
+        method: d.paymentMethod,
+        amountReceived: d.amountReceived,
+      }),
+    );
 
     revalidatePath("/pdv");
     return { ok: true, data };

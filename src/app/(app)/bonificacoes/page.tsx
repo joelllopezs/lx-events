@@ -58,7 +58,23 @@ export default async function BonificacoesPage({ searchParams }: { searchParams:
         <button className="btn-primary">Filtrar</button>
       </form>
 
-      <div className="card overflow-x-auto">
+      <ul className="space-y-3 md:hidden">
+        {rows.length === 0 && <li className="card px-4 py-8 text-center text-sm text-stone-500">Nenhuma bonificação registrada.</li>}
+        {rows.map(({ i, s, product, user: u }) => (
+          <li key={i.id} className="card p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{Number(i.quantity)}× {product}</p>
+                <p className="text-xs text-stone-500">Venda {saleCode(s.saleNumber)} · {fmtDateTime(s.createdAt)}</p>
+              </div>
+              <p className="shrink-0 text-sm tabular-nums text-stone-600">Ref. {brl(Number(i.quantity) * Number(i.originalUnitPrice))}</p>
+            </div>
+            <p className="mt-1 text-xs text-stone-500">Cobrado {brl(i.total)} · {u ?? "—"}</p>
+          </li>
+        ))}
+      </ul>
+
+      <div className="card hidden overflow-x-auto md:block">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-stone-200 text-stone-500">
             <tr>

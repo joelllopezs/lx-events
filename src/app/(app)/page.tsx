@@ -186,7 +186,21 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
       {/* Últimas vendas */}
       <Panel title="Últimas vendas" action={<Link href="/vendas" className="text-sm text-espresso underline">Ver todas</Link>}>
-        <div className="-mx-5 overflow-x-auto">
+        <ul className="divide-y divide-stone-100 md:hidden">
+          {d.recent.length === 0 && <li className="py-6 text-center text-sm text-stone-500">Nenhuma venda registrada ainda.</li>}
+          {d.recent.map((s) => (
+            <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+              <div className="min-w-0">
+                <p className="font-medium">{saleCode(s.number)}
+                  <span className={cn("ml-2 rounded-full px-2 py-0.5 text-xs font-medium", s.status === "COMPLETED" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800")}>{s.status === "COMPLETED" ? "Concluída" : "Cancelada"}</span>
+                </p>
+                <p className="truncate text-xs text-stone-500">{fmtDateTime(s.at)} · {s.method ? PAYMENT_LABELS[s.method] : "—"} · {s.user ?? "—"}</p>
+              </div>
+              <span className={cn("shrink-0 font-semibold tabular-nums", s.status === "CANCELED" && "text-stone-400 line-through")}>{brl(s.total)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="-mx-5 hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-stone-200 text-stone-500">
               <tr>

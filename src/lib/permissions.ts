@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   { key: "pdv", label: "PDV / Frente de caixa", group: "Telas" },
   { key: "vendas", label: "Vendas", group: "Telas" },
   { key: "bonificacoes", label: "Bonificações", group: "Telas" },
+  { key: "comandas", label: "Comandas / mesas", group: "Telas" },
   { key: "caixa", label: "Controle de caixa", group: "Telas" },
   { key: "produtos", label: "Produtos", group: "Telas" },
   { key: "estoque", label: "Estoque", group: "Telas" },
@@ -24,6 +25,7 @@ export const PERMISSIONS = [
   { key: "ver_todas_vendas", label: "Ver vendas e números de todos os usuários", group: "Dados e ações" },
   { key: "ver_custos", label: "Ver custo, lucro e ranking no dashboard", group: "Dados e ações" },
   { key: "cancelar_vendas", label: "Cancelar vendas", group: "Dados e ações" },
+  { key: "remover_itens_comanda", label: "Remover itens e cancelar comandas", group: "Dados e ações" },
   { key: "dar_bonificacao", label: "Registrar bonificação e degustação no PDV", group: "Dados e ações" },
 ] as const;
 
@@ -34,7 +36,7 @@ const ALL = PERMISSIONS.map((p) => p.key) as Permission[];
 export const ROLE_DEFAULTS: Record<Role, Permission[]> = {
   ADMIN: ALL,
   MANAGER: ALL.filter((k) => k !== "configuracoes"),
-  OPERATOR: ["dashboard", "pdv", "vendas", "bonificacoes", "caixa"],
+  OPERATOR: ["dashboard", "pdv", "vendas", "bonificacoes", "caixa", "comandas"],
 };
 
 export function isPermission(k: string): k is Permission {

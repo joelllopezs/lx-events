@@ -10,7 +10,7 @@ import { cancelSaleAction } from "./actions";
 
 export type SaleVM = {
   id: string; code: string; date: string; status: "COMPLETED" | "CANCELED"; method: string;
-  subtotal: number; discount: number; total: number; received: number | null; change: number | null;
+  subtotal: number; discount: number; serviceFee: number; total: number; received: number | null; change: number | null;
   user: string; canceledAt: string | null; cancelReason: string | null; canCancel: boolean;
   items: { name: string; qty: number; original: number; applied: number; total: number; isBonus: boolean; isTasting: boolean }[];
 };
@@ -64,6 +64,7 @@ export function SaleDetail({ sale }: { sale: SaleVM }) {
           <div className="space-y-1">
             <Row l="Subtotal" v={brl(sale.subtotal)} />
             {sale.discount > 0 && <Row l="Desconto" v={`− ${brl(sale.discount)}`} />}
+            {sale.serviceFee > 0 && <Row l="Taxa de serviço" v={brl(sale.serviceFee)} />}
             <Row l="Total" v={brl(sale.total)} bold />
             <Row l="Pagamento" v={sale.method} />
             {sale.received !== null && <Row l="Valor recebido" v={brl(sale.received)} />}

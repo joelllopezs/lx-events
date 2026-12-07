@@ -47,7 +47,7 @@ export default async function VendasPage({ searchParams }: { searchParams: Promi
     const vm: SaleVM = {
       id: s.id, code: saleCode(s.saleNumber), date: fmtDateTime(s.createdAt), status: s.status,
       method: paymentLabel(s.paymentMethod, its.map((x) => x.i)),
-      subtotal: Number(s.subtotal), discount: Number(s.discount), total: Number(s.total),
+      subtotal: Number(s.subtotal), discount: Number(s.discount), serviceFee: Number(s.serviceFee), total: Number(s.total),
       received: s.amountReceived === null ? null : Number(s.amountReceived),
       change: s.changeAmount === null ? null : Number(s.changeAmount),
       user: uname ?? "—", canceledAt: s.canceledAt ? fmtDateTime(s.canceledAt) : null, cancelReason: s.cancelReason,
@@ -73,7 +73,27 @@ export default async function VendasPage({ searchParams }: { searchParams: Promi
         <button className="btn-primary col-span-2 sm:col-span-1">Filtrar</button>
       </form>
 
-      <div className="card overflow-x-auto">
+      <ul className="space-y-3 md:hidden">
+        {vms.length === 0 && <li className="card px-4 py-8 text-center text-sm text-stone-500">Nenhuma venda encontrada.</li>}
+        {vms.map((v) => (
+          <li key={v.id} className={`card p-4 ${v.status === "CANCELED" ? "opacity-60" : ""}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium">{v.code}{v.status === "CANCELED" && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">Cancelada</span>}</p>
+                <p className="text-xs text-stone-500">{v.date} · {v.user}</p>
+              </div>
+              <p className={`shrink-0 text-lg font-semibold tabular-nums ${v.status === "CANCELED" ? "line-through" : ""}`}>{brl(v.total)}</p>
+            </div>
+            <p className="mt-1 line-clamp-2 text-sm text-stone-600">{v.items.map((i) => `${i.qty}× ${i.name}${i.isBonus ? " (brinde)" : i.isTasting ? " (degustação)" : ""}`).join(", ")}</p>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span className="text-xs text-stone-500">{v.method}{v.change !== null && v.change > 0 ? ` · troco ${brl(v.change)}` : ""}</span>
+              <SaleDetail sale={v} />
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <div className="card hidden overflow-x-auto md:block">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-stone-200 text-stone-500">
             <tr>

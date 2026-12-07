@@ -1,6 +1,6 @@
 # LX - EVENTS
 
-Documentação: [CHANGELOG](CHANGELOG.md) · [V2 — usuários e responsividade](docs/V2-usuarios-e-responsividade.md) · [V3 — auditoria e segurança](docs/V3-auditoria-e-seguranca.md) · [V4 — recibo e impressão](docs/V4-recibo-e-impressao.md)
+Documentação: [CHANGELOG](CHANGELOG.md) · [V2 — usuários e responsividade](docs/V2-usuarios-e-responsividade.md) · [V3 — auditoria e segurança](docs/V3-auditoria-e-seguranca.md) · [V4 — recibo e impressão](docs/V4-recibo-e-impressao.md) · [V5 — listas no celular](docs/V5-tabelas-no-celular.md) · [V6 — comandas e mesas](docs/V6-comandas-e-mesas.md)
 
 Next.js (App Router) + TypeScript + Tailwind + Drizzle ORM + Neon PostgreSQL.
 

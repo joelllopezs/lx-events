@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /* ---------- Enums ---------- */
+export const tabStatusEnum = pgEnum("tab_status", ["OPEN", "CLOSED", "CANCELED"]);
 export const roleEnum = pgEnum("role", ["ADMIN", "MANAGER", "OPERATOR"]);
 export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "PIX", "CREDIT", "DEBIT"]);
 export const saleStatusEnum = pgEnum("sale_status", ["COMPLETED", "CANCELED"]);
@@ -119,9 +120,13 @@ export const sales = pgTable(
     // Chave gerada no navegador a cada carrinho: impede venda duplicada por clique repetido
     idempotencyKey: varchar("idempotency_key", { length: 80 }).notNull(),
     cashRegisterId: uuid("cash_register_id").references(() => cashRegisters.id),
+    // Comanda que originou esta venda (null = venda direta do PDV)
+    tabId: uuid("tab_id").references(() => tabs.id),
     paymentMethod: paymentMethodEnum("payment_method"),
     subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull().default("0"),
     discount: numeric("discount", { precision: 12, scale: 2 }).notNull().default("0"),
+    // Taxa de serviço (comanda): já somada ao total
+    serviceFee: numeric("service_fee", { precision: 12, scale: 2 }).notNull().default("0"),
     total: numeric("total", { precision: 12, scale: 2 }).notNull().default("0"),
     amountReceived: numeric("amount_received", { precision: 12, scale: 2 }),
     changeAmount: numeric("change_amount", { precision: 12, scale: 2 }),
@@ -165,6 +170,49 @@ export const saleItems = pgTable(
     check("sale_items_qty_chk", sql`${t.quantity} > 0`),
     check("sale_items_bonus_chk", sql`NOT ${t.isBonus} OR ${t.appliedUnitPrice} = 0`),
     check("sale_items_tasting_chk", sql`NOT ${t.isTasting} OR (${t.appliedUnitPrice} = 0 AND NOT ${t.isBonus})`),
+  ],
+);
+
+
+/* ---------- Comandas / mesas ---------- */
+export const tabs = pgTable(
+  "tabs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Nome livre: "Mesa 5", "Balcão 2", "João"...
+    label: varchar("label", { length: 40 }).notNull(),
+    status: tabStatusEnum("status").notNull().default("OPEN"),
+    openedBy: uuid("opened_by").notNull().references(() => users.id),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedBy: uuid("closed_by").references(() => users.id),
+    cancelReason: text("cancel_reason"),
+  },
+  (t) => [
+    // Duas comandas ABERTAS não podem ter o mesmo nome (ignora maiúsculas/minúsculas)
+    uniqueIndex("tabs_open_label_uq").on(sql`lower(${t.label})`).where(sql`${t.status} = 'OPEN'`),
+    index("tabs_status_idx").on(t.status),
+  ],
+);
+
+export const tabItems = pgTable(
+  "tab_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tabId: uuid("tab_id").notNull().references(() => tabs.id),
+    productId: uuid("product_id").notNull().references(() => products.id),
+    quantity: numeric("quantity", { precision: 14, scale: 3 }).notNull(),
+    // Preço no momento do lançamento (o cliente paga o que viu no cardápio)
+    unitPrice: numeric("unit_price", { precision: 12, scale: 2 }).notNull(),
+    addedBy: uuid("added_by").notNull().references(() => users.id),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    // Preenchido ao "Enviar pedido" para a cozinha; itens sem data ainda não foram enviados
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    sentBatch: uuid("sent_batch"),
+  },
+  (t) => [
+    index("tab_items_tab_idx").on(t.tabId),
+    check("tab_items_qty_chk", sql`${t.quantity} > 0`),
   ],
 );
 

@@ -8,7 +8,7 @@ import { fail, type ActionResult } from "@/lib/errors";
 import { permOrThrow } from "@/lib/guard";
 import { RECEIPT_KEYS, RECEIPT_LIMITS } from "@/lib/receipt-config";
 
-const KEYS = ["allow_negative_stock", "allow_discount"];
+const KEYS = ["allow_negative_stock", "allow_discount", "tabs_enabled"];
 
 export async function setSettingAction(key: string, value: boolean): Promise<ActionResult> {
   try {
@@ -21,6 +21,7 @@ export async function setSettingAction(key: string, value: boolean): Promise<Act
     await audit(user.id, "SETTING_CHANGE", "setting", key, { value });
     revalidatePath("/configuracoes");
     revalidatePath("/pdv");
+    revalidatePath("/comandas");
     return { ok: true };
   } catch (e) {
     return fail(e);
@@ -58,6 +59,21 @@ export async function saveReceiptSettingsAction(input: unknown): Promise<ActionR
     });
     revalidatePath("/configuracoes");
     revalidatePath("/pdv");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveServiceFeeAction(percent: number): Promise<ActionResult> {
+  try {
+    const user = await permOrThrow("configuracoes");
+    if (!Number.isFinite(percent) || percent < 0 || percent > 30) return { ok: false, error: "A taxa de serviço deve ficar entre 0% e 30%." };
+    const value = String(Math.round(percent * 10) / 10);
+    await db.insert(schema.settings).values({ key: "service_fee_percent", value }).onConflictDoUpdate({ target: schema.settings.key, set: { value, updatedAt: new Date() } });
+    await audit(user.id, "SETTING_CHANGE", "setting", "service_fee_percent", { value });
+    revalidatePath("/configuracoes");
+    revalidatePath("/comandas");
     return { ok: true };
   } catch (e) {
     return fail(e);

@@ -1,6 +1,6 @@
 import {
   Coffee, Gift, LayoutDashboard, Package, Boxes, FileUp, ArrowLeftRight,
-  Wallet, BarChart3, Users, Settings, Receipt, type LucideIcon,
+  Wallet, BarChart3, Users, Settings, Receipt, ClipboardList, type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "@/lib/permissions";
 
@@ -11,6 +11,7 @@ export type NavItem = { href: string; label: string; icon: LucideIcon; perm: Per
 export const NAV: NavItem[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard, perm: "dashboard", ready: true },
   { href: "/pdv", label: "PDV / Frente de Caixa", icon: Coffee, perm: "pdv", ready: true },
+  { href: "/comandas", label: "Comandas / Mesas", icon: ClipboardList, perm: "comandas", ready: true },
   { href: "/vendas", label: "Vendas", icon: Receipt, perm: "vendas", ready: true },
   { href: "/bonificacoes", label: "Bonificações", icon: Gift, perm: "bonificacoes", ready: true },
   { href: "/produtos", label: "Produtos", icon: Package, perm: "produtos", ready: true },
@@ -23,6 +24,7 @@ export const NAV: NavItem[] = [
   { href: "/configuracoes", label: "Configurações", icon: Settings, perm: "configuracoes", ready: true },
 ];
 
-export function navFor(user: { role: string; permissions: string[] }) {
-  return NAV.filter((i) => i.ready && (i.perm === "admin" ? user.role === "ADMIN" : user.role === "ADMIN" || user.permissions.includes(i.perm)));
+/** `tabs`: o recurso de comandas está ligado nas Configurações? (sem isso o item some do menu) */
+export function navFor(user: { role: string; permissions: string[] }, opts: { tabs?: boolean } = {}) {
+  return NAV.filter((i) => (i.href !== "/comandas" || opts.tabs === true) && i.ready && (i.perm === "admin" ? user.role === "ADMIN" : user.role === "ADMIN" || user.permissions.includes(i.perm)));
 }

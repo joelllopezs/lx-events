@@ -65,7 +65,29 @@ export default async function CaixaPage() {
           <h2 className="text-lg font-semibold">Caixas fechados</h2>
           <ExportMenu items={[{ tipo: "caixa", label: "Caixas fechados" }]} />
         </div>
-        <div className="card overflow-x-auto">
+        <ul className="space-y-3 md:hidden">
+          {history.length === 0 && <li className="card px-4 py-8 text-center text-sm text-stone-500">Nenhum caixa fechado ainda.</li>}
+          {history.map(({ c }) => {
+            const s = c.closingSummary as CashSummary | null;
+            const d = Number(c.difference ?? 0);
+            return (
+              <li key={c.id} className="card p-4 text-sm">
+                <p className="text-xs text-stone-500">{fmtDateTime(c.openedAt)} → {fmtDateTime(c.closedAt)}</p>
+                <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+                  <span className="text-stone-500">Vendas</span><span className="text-right tabular-nums">{s?.salesCount ?? "—"}</span>
+                  <span className="text-stone-500">Faturamento</span><span className="text-right tabular-nums">{s ? brl(s.revenue) : "—"}</span>
+                  <span className="text-stone-500">Esperado</span><span className="text-right tabular-nums">{brl(c.expectedAmount ?? 0)}</span>
+                  <span className="text-stone-500">Contado</span><span className="text-right tabular-nums">{brl(c.countedAmount ?? 0)}</span>
+                  <span className="font-medium">Diferença</span>
+                  <span className={`text-right font-semibold tabular-nums ${d < 0 ? "text-red-700" : d > 0 ? "text-blue-700" : ""}`}>{brl(d)}</span>
+                </div>
+                {c.notes && <p className="mt-2 text-xs text-stone-500">Obs.: {c.notes}</p>}
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="card hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-stone-200 text-stone-500">
               <tr>
