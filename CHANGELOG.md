@@ -2,6 +2,35 @@
 
 Formato: o que mudou, por que, e o que fazer para atualizar. Detalhes em `docs/`.
 
+## V8 — Senhas, desbloqueio e auditoria
+Detalhes: [docs/V8-senhas-e-auditoria.md](docs/V8-senhas-e-auditoria.md)
+
+**Novo**
+- Administrador redefine a senha de um usuário (senha temporária, mostrada uma vez); troca obrigatória no primeiro acesso, imposta no servidor.
+- "Alterar senha" para qualquer usuário; trocar/redefinir derruba as sessões antigas (cookie roubado deixa de valer).
+- Desbloqueio de login pelo administrador (histórico preservado) e etiquetas de bloqueio na lista de usuários.
+- `npm run admin:reset`: recuperação de emergência do administrador.
+- Tela **Auditoria** (só admin): filtros, busca, paginação, exportação CSV/Excel.
+- Regras de senha (8+, sem o usuário, sem senhas comuns) e limite de tentativas ao trocar a senha.
+- 147 testes (+42), com teste de mutação das proteções.
+
+**Atualizar:** **rodar `npm run db:migrate`** (migração `0004_senha_temporaria`).
+
+## V7 — Operação e confiabilidade
+Detalhes: [docs/V7-operacao-e-confiabilidade.md](docs/V7-operacao-e-confiabilidade.md)
+
+**Novo**
+- Roteiro de ensaio de campo (`docs/ENSAIO-DE-CAMPO.md`).
+- Backup e restauração próprios, sem `pg_dump`: `npm run db:backup` / `npm run db:restore` (com checksums, foto consistente, restauração só em banco novo e vazio).
+- `GET /api/health` para monitores de disponibilidade.
+- Sentry opcional (`SENTRY_DSN`), configurado para **não enviar cookies, cabeçalhos, corpo, IP nem dados do usuário**.
+- Telas de erro amigáveis; erros inesperados das ações agora também vão ao monitoramento.
+- CI no GitHub Actions (migrações do zero, tipos, testes, backup e build).
+- `.env.example`; `engines: node >=20.19`.
+- 115 testes (105 de estresse + 10 de backup/restauração).
+
+**Atualizar:** rodar `npm install` (nova dependência `@sentry/nextjs`). **Sem migração nova.**
+
 ## V6 — Comandas / Mesas
 Detalhes: [docs/V6-comandas-e-mesas.md](docs/V6-comandas-e-mesas.md)
 

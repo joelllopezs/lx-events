@@ -43,6 +43,10 @@ export const users = pgTable(
     canGiveBonus: boolean("can_give_bonus").notNull().default(false),
     // null = usa o padrão do perfil; lista = permissões personalizadas (ver src/lib/permissions.ts)
     permissions: jsonb("permissions").$type<string[] | null>(),
+    // Senha definida por um administrador (temporária): o usuário precisa trocá-la no primeiro acesso
+    mustChangePassword: boolean("must_change_password").notNull().default(false),
+    // Sessões emitidas antes deste instante deixam de valer (troca/redefinição de senha derruba tudo)
+    passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
     active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

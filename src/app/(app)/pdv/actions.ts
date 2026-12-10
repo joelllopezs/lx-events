@@ -14,6 +14,7 @@ import { registerSale, type SaleResult } from "@/lib/sale-core";
 async function sessionOrThrow() {
   const u = await getSession();
   if (!u) throw new AppError("Sessão expirada. Entre novamente.");
+  if (u.mustChangePassword) throw new AppError("Troque sua senha para continuar.");
   if (!can(u, "pdv")) throw new AppError("Você não tem permissão para usar o PDV.");
   return u;
 }

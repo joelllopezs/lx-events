@@ -4,3 +4,6 @@ node_modules
 .env.local
 *.tsbuildinfo
 next-env.d.ts
+
+# backups do banco (contêm dados e hashes de senha)
+backups/

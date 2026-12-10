@@ -1,6 +1,6 @@
 # LX - EVENTS
 
-Documentação: [CHANGELOG](CHANGELOG.md) · [V2 — usuários e responsividade](docs/V2-usuarios-e-responsividade.md) · [V3 — auditoria e segurança](docs/V3-auditoria-e-seguranca.md) · [V4 — recibo e impressão](docs/V4-recibo-e-impressao.md) · [V5 — listas no celular](docs/V5-tabelas-no-celular.md) · [V6 — comandas e mesas](docs/V6-comandas-e-mesas.md)
+Documentação: [CHANGELOG](CHANGELOG.md) · [V2 — usuários e responsividade](docs/V2-usuarios-e-responsividade.md) · [V3 — auditoria e segurança](docs/V3-auditoria-e-seguranca.md) · [V4 — recibo e impressão](docs/V4-recibo-e-impressao.md) · [V5 — listas no celular](docs/V5-tabelas-no-celular.md) · [V6 — comandas e mesas](docs/V6-comandas-e-mesas.md) · [V7 — operação](docs/V7-operacao-e-confiabilidade.md) · [V8 — senhas e auditoria](docs/V8-senhas-e-auditoria.md) · [Ensaio de campo](docs/ENSAIO-DE-CAMPO.md) · [Backup](docs/BACKUP-E-RECUPERACAO.md) · [Monitoramento](docs/MONITORAMENTO.md)
 
 Next.js (App Router) + TypeScript + Tailwind + Drizzle ORM + Neon PostgreSQL.
 
@@ -33,3 +33,6 @@ Para trocar a senha do admin existente, altere `ADMIN_PASSWORD` e rode `RESET_AD
 1. Crie um banco de teste local e aplique as migrações de `drizzle/` (`psql -f`).
 2. `DATABASE_URL=postgres://usuario@localhost:5432/pdv_teste SESSION_SECRET=uma-chave-longa-aqui npm run test:stress`
 O teste **apaga as tabelas** e se recusa a rodar se o banco não for localhost.
+
+## Backup
+`npm run db:backup` gera `backups/AAAA-MM-DD_HH-MM-SS/`. Restauração: `npm run db:restore -- <pasta> --confirmo` (só em banco novo, migrado e vazio). Veja `docs/BACKUP-E-RECUPERACAO.md`.

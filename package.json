@@ -2,6 +2,9 @@
   "name": "pdv-cafeteria",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -9,10 +12,15 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/seed.ts",
-    "test:stress": "tsx tests/stress.ts"
+    "admin:reset": "tsx scripts/reset-admin.ts",
+    "db:backup": "tsx scripts/backup.ts",
+    "db:restore": "tsx scripts/restore.ts",
+    "test:stress": "tsx tests/stress.ts",
+    "test:backup": "tsx tests/backup-restore.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",
+    "@sentry/nextjs": "^11.23.0",
     "bcryptjs": "^2.4.3",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.38.3",

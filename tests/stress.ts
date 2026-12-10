@@ -1,5 +1,5 @@
 import "./harness";
-import { run } from "./harness";
+import { run, als } from "./harness";
 import bcrypt from "bcryptjs";
 import { eq, sql } from "drizzle-orm";
 import { db, schema, pool } from "./db-pg";
@@ -152,7 +152,7 @@ async function main() {
   }
   // T11 – parâmetros de URL maliciosos
   {
-    const u = { id: op1.id, name: "x", username: "x", role: "OPERATOR" as const, permissions: [] };
+    const u = { id: op1.id, name: "x", username: "x", mustChangePassword: false, role: "OPERATOR" as const, permissions: [] };
     let e1 = "", e2 = "";
     try { filters.salesWhere(u, { q: ["a", "b"] as unknown as string }); } catch (e) { e1 = String(e); }
     check("T11 ?q=a&q=b não derruba a página", !e1, e1);
@@ -216,7 +216,7 @@ async function main() {
     const rec = await import("../src/lib/receipt");
     const cfg = await import("../src/app/(app)/configuracoes/actions");
     const { fmtQty } = await import("../src/lib/receipt-config");
-    const asUser = async (u: { id: string }, role: "ADMIN" | "MANAGER" | "OPERATOR", permissions: string[]) => ({ id: u.id, name: "x", username: "x", role, permissions });
+    const asUser = async (u: { id: string }, role: "ADMIN" | "MANAGER" | "OPERATOR", permissions: string[]) => ({ id: u.id, name: "x", username: "x", mustChangePassword: false, role, permissions });
     const pa = await mkProduct("recibo-a", 50, 8);
     const pk = await mkProduct("recibo-kg", 50, 20);
     await db.execute(sql`update cash_registers set status='CLOSED', closed_at=now() where status='OPEN'`);
@@ -390,7 +390,7 @@ async function main() {
       check("T25b usa o preço da hora do lançamento (não o novo) e soma taxa de 10%", Number(sl.subtotal) === 320 && Number(sl.serviceFee) === 32 && Number(sl.total) === 352 && Number(sl.changeAmount) === 48, `subtotal=${sl.subtotal} taxa=${sl.serviceFee} total=${sl.total} troco=${sl.changeAmount}`);
       check("T25c venda ligada à comanda e comanda FECHADA", sl.tabId === tid && (await db.select().from(schema.tabs).where(eq(schema.tabs.id, tid)))[0].status === "CLOSED");
       check("T25d estoque baixa SÓ agora, uma vez", (await stockOf(pa.id)) === 970 && (await stockOf(pb.id)) === 1000 - 4, `a=${await stockOf(pa.id)} b=${await stockOf(pb.id)}`);
-      const rs = await rec.loadReceiptSale({ id: admin.id, name: "a", username: "a", role: "ADMIN", permissions: [] }, c0.data!.id);
+      const rs = await rec.loadReceiptSale({ id: admin.id, name: "a", username: "a", mustChangePassword: false, role: "ADMIN", permissions: [] }, c0.data!.id);
       check("T25e recibo traz comanda e taxa de serviço", rs?.tabLabel === "Mesa 1" && rs.serviceFee === 32);
     }
     check("T25f lançar item em comanda fechada é recusado", !(await run(waiter1.token, () => tabsA.addItemAction(tid, pa.id, 1))).ok);
@@ -494,6 +494,174 @@ async function main() {
       from products p`).then((r) => r.rows);
     const bad = rows.filter((r) => initial.has(r.id) && Math.abs(initial.get(r.id)! + Number(r.soma) - Number(r.stock)) > 1e-9);
     check("T31 saldo de TODOS os produtos bate com o histórico (após comandas)", bad.length === 0, `divergentes=${bad.length}`);
+  }
+
+  // T32 – monitoramento: health check e privacidade do Sentry
+  {
+    const health = await import("../src/app/api/health/route");
+    const ok = await health.GET();
+    const body = await ok.json();
+    check("T32 /api/health responde ok com o banco no ar", ok.status === 200 && body.status === "ok" && body.db === "ok", JSON.stringify(body));
+    check("T32b /api/health não expõe dados (só status, db e ms)", Object.keys(body).sort().join() === "db,ms,status");
+    const realExecute = db.execute.bind(db);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (db as any).execute = async () => { throw new Error("banco fora"); };
+    const down = await health.GET();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (db as any).execute = realExecute;
+    check("T32c banco fora do ar => 503 (o monitor dispara alerta)", down.status === 503 && (await down.json()).status === "error");
+
+    const { reportError } = await import("../src/lib/monitoring");
+    let threw = false;
+    try { delete process.env.SENTRY_DSN; reportError(new Error("x")); } catch { threw = true; }
+    check("T32d reportError sem DSN não lança erro", !threw);
+
+    // O Sentry NUNCA pode levar cookie, senha, e-mail ou cabeçalhos
+    const Sentry = await import("@sentry/node");
+    const { sentryOptions } = await import("../src/lib/sentry-options");
+    const sent: string[] = [];
+    Sentry.init({
+      ...sentryOptions("https://publickey@o0.ingest.sentry.io/1"),
+      transport: () => ({ send: async (env: unknown) => { sent.push(JSON.stringify(env)); return {}; }, flush: async () => true }),
+    });
+    // valores montados em tempo de execução: o Sentry anexa trechos do código-fonte ao erro e não pode
+    // achar os "segredos" escritos literalmente aqui
+    const T = ["TOK", "SECRETO"].join("_"), P = ["SEN", "SECRETA"].join("_"), E = ["quem", "cliente.com"].join("@"), IP = [1, 2, 3, 4].join("."), CK = ["pdv", "session"].join("_");
+    Sentry.withScope((scope) => {
+      scope.setUser({ id: "u1", email: E, ip_address: IP });
+      scope.setSDKProcessingMetadata({ normalizedRequest: { url: `http://x/login?senha=${P}`, headers: { cookie: `${CK}=${T}`, authorization: `Bearer ${T}` }, cookies: { [CK]: T }, data: { password: P } } });
+      Sentry.captureException(new Error("falha de teste"));
+    });
+    await Sentry.flush(2000);
+    const all = sent.join("");
+    check("T32e Sentry envia o erro", all.includes("falha de teste"), `${sent.length} envelope(s)`);
+    check("T32f Sentry NÃO envia cookie, senha, token, e-mail nem IP", !all.includes(T) && !all.includes(P) && !all.includes(E) && !all.includes(IP) && !all.includes(CK), [T, P, E, IP, CK].filter((x) => all.includes(x)).join(", "));
+    await Sentry.close(1000);
+  }
+
+  // ================= SENHA TEMPORÁRIA, DESBLOQUEIO E AUDITORIA =================
+  {
+    const usersA = await import("../src/app/(app)/usuarios/actions");
+    const pwA = await import("../src/app/trocar-senha/actions");
+    const rec2 = await import("../src/lib/admin-recovery");
+    const thr = await import("../src/lib/login-throttle");
+    const { REPORTS } = await import("../src/lib/reports");
+    const redirectOf = async (fn: () => Promise<unknown>) => { try { await fn(); return "sem redirect"; } catch (e) { return String((e as Error).message); } };
+    const loginAs = (u: string, p: string) => { const f = new FormData(); f.set("username", u); f.set("password", p); return run(undefined, async () => { const r = await redirectOf(() => login.loginAction({}, f)); return r; }); };
+    const loginRes = async (u: string, p: string) => { const f = new FormData(); f.set("username", u); f.set("password", p); let out = "sem redirect"; await run(undefined, async () => { try { const r = await login.loginAction({}, f); out = r.error ?? "ok"; } catch (e) { out = String((e as Error).message); } }); return out; };
+    const clean = () => db.execute(sql`delete from audit_logs where action in ('LOGIN_FAILED','LOGIN_UNLOCK','PASSWORD_FAILED')`);
+    await clean();
+    const nowSec = () => Math.floor(Date.now() / 1000);
+
+    const boss = await mkUser("chefe", "ADMIN");
+    const maria = await mkUser("maria", "OPERATOR");
+    const mariaOldToken = await signSession(maria.id, nowSec() - 120); // sessão emitida há 2 min (antes da redefinição)
+
+    // T33 – redefinição pelo administrador
+    const bad1 = await run(op1.token, () => usersA.resetPasswordAction(maria.id));
+    check("T33 operador NÃO redefine senha de ninguém", !bad1.ok);
+    check("T33b admin não redefine a própria senha por aqui", !(await run(boss.token, () => usersA.resetPasswordAction(boss.id))).ok);
+    check("T33c id inválido recusado", !(await run(boss.token, () => usersA.resetPasswordAction("xx"))).ok);
+    const rs0 = await run(boss.token, () => usersA.resetPasswordAction(maria.id));
+    const temp = rs0.ok ? rs0.data!.password : "";
+    check("T33d gera senha temporária legível (XXXX-XXXX-XXXX, sem 0/O/1/l/I)", rs0.ok && /^[A-HJ-NP-Za-km-z2-9]{4}-[A-HJ-NP-Za-km-z2-9]{4}-[A-HJ-NP-Za-km-z2-9]{4}$/.test(temp), temp);
+    const auditTxt = await db.execute<{ t: string }>(sql`select string_agg(coalesce(details::text,'') || coalesce(entity_id,''), ' ') t from audit_logs where action='USER_PASSWORD_RESET'`).then((r) => r.rows[0].t ?? "");
+    check("T33e a senha temporária NUNCA aparece na auditoria", !!temp && !auditTxt.includes(temp));
+    const [mRow] = await db.select().from(schema.users).where(eq(schema.users.id, maria.id));
+    check("T33f usuário marcado: troca obrigatória + hash novo (não é a senha em texto)", mRow.mustChangePassword === true && mRow.passwordHash !== temp && !!mRow.passwordChangedAt);
+
+    // T34 – senha temporária bloqueia tudo até trocar
+    const blocked = await run(maria.token, () => pdv.openCashAction("1"));
+    check("T34 com senha temporária as ações do sistema são recusadas ('Troque sua senha')", !blocked.ok && /troque sua senha/i.test(blocked.ok ? "" : blocked.error), blocked.ok ? "" : blocked.error);
+    const redir = await redirectOf(async () => { const page = (await import("../src/app/(app)/page")).default; await run(maria.token, () => page({ searchParams: Promise.resolve({}) })); });
+    check("T34b abrir qualquer tela leva para /trocar-senha", redir === "REDIRECT:/trocar-senha", redir);
+    const admOnly = await run(maria.token, () => usersA.unlockUserAction(maria.id));
+    check("T34c senha temporária não habilita nem ações de admin", !admOnly.ok);
+    check("T34d a sessão ANTIGA (de antes da redefinição) foi derrubada", !(await run(mariaOldToken, () => pdv.openCashAction("1"))).ok && (await run(mariaOldToken, () => pdv.openCashAction("1"))).ok === false && /sessão expirada/i.test(await run(mariaOldToken, () => pdv.openCashAction("1")).then((r) => (r.ok ? "" : r.error))));
+    check("T34e login com a senha antiga falha e com a temporária vai para /trocar-senha", (await loginRes("maria", "senha123")).includes("incorretos") && (await loginRes("maria", temp)) === "REDIRECT:/trocar-senha");
+
+    // T35 – troca de senha
+    const mariaTemp = await signSession(maria.id); // sessão nova (depois da redefinição), como a do login
+    const change = (tok: string, cur: string, nxt: string, conf = nxt) => { const f = new FormData(); f.set("current", cur); f.set("next", nxt); f.set("confirm", conf); return run(tok, async () => { try { return (await pwA.changePasswordAction({}, f)).error ?? "ok"; } catch (e) { return String((e as Error).message); } }); };
+    check("T35 senha atual errada é recusada", /incorreta/i.test(await change(mariaTemp, "errada-1234", "NovaSenha#2026")));
+    check("T35b senha fraca (12345678) recusada", /comum/i.test(await change(mariaTemp, temp, "12345678")));
+    check("T35c senha curta recusada", /8 caracteres/i.test(await change(mariaTemp, temp, "abc12")));
+    check("T35d senha com o nome do usuário recusada", /usuário/i.test(await change(mariaTemp, temp, "maria-2026!")));
+    check("T35e nova igual à atual recusada", /diferente/i.test(await change(mariaTemp, temp, temp)));
+    check("T35f confirmação diferente recusada", /confirmação/i.test(await change(mariaTemp, temp, "NovaSenha#2026", "NovaSenha#2027")));
+    let newTok = "";
+    const okChange = await run(mariaTemp, async () => { let r = ""; try { r = (await pwA.changePasswordAction({}, (() => { const f = new FormData(); f.set("current", temp); f.set("next", "NovaSenha#2026"); f.set("confirm", "NovaSenha#2026"); return f; })())).error ?? "ok"; } catch (e) { r = String((e as Error).message); } newTok = als.getStore()?.token ?? ""; return r; });
+    check("T35g troca com sucesso e redireciona para o sistema", okChange === "REDIRECT:/", okChange);
+    const [m2] = await db.select().from(schema.users).where(eq(schema.users.id, maria.id));
+    check("T35h flag de troca obrigatória é limpa", m2.mustChangePassword === false);
+    check("T35i a pessoa continua logada com a sessão nova", newTok !== "" && newTok !== mariaTemp && (await run(newTok, () => pdv.openCashAction("1"))).ok !== undefined && !/troque sua senha|sessão expirada/i.test(await run(newTok, () => pdv.openCashAction("1")).then((r) => (r.ok ? "" : r.error))));
+    const staleToken = await signSession(maria.id, nowSec() - 300);
+    check("T35j sessões emitidas antes da troca (ex.: cookie roubado) deixam de valer", /sessão expirada/i.test(await run(staleToken, () => pdv.openCashAction("1")).then((r) => (r.ok ? "" : r.error))));
+    check("T35k a senha temporária não entra mais; a nova entra", (await loginRes("maria", temp)).includes("incorretos") && (await loginRes("maria", "NovaSenha#2026")) === "REDIRECT:/");
+    let tooMany = "";
+    for (let i = 0; i < 8; i++) tooMany = await change(newTok, "errada-" + i, "OutraSenha#2026");
+    check("T35l adivinhar a senha atual na troca é limitado", /muitas tentativas/i.test(tooMany), tooMany);
+
+    // T36 – senha definida pelo admin na edição de usuário também é temporária
+    const edit1 = await run(boss.token, () => usersA.saveUserAction({ id: op2.id, name: "op2", username: "op2", password: "Definida#Admin1", role: "OPERATOR", permissions: null, active: true }));
+    const [o2] = await db.select().from(schema.users).where(eq(schema.users.id, op2.id));
+    check("T36 senha digitada pelo admin na edição vira temporária (troca obrigatória)", edit1.ok && o2.mustChangePassword === true);
+    const create1 = await run(boss.token, () => usersA.saveUserAction({ name: "Novo", username: "novo1", password: "Inicial#Senha1", role: "OPERATOR", permissions: null, active: true }));
+    const [n1] = await db.select().from(schema.users).where(eq(schema.users.username, "novo1"));
+    check("T36b usuário novo nasce com troca obrigatória", create1.ok && n1.mustChangePassword === true);
+    await db.update(schema.users).set({ mustChangePassword: false }).where(eq(schema.users.id, op2.id));
+
+    // T37 – bloqueio por tentativas e desbloqueio pelo admin
+    await clean();
+    const lucas = await mkUser("lucas", "OPERATOR");
+    for (let i = 0; i < 6; i++) await loginRes("lucas", "errada" + i);
+    check("T37 após 6 erros o login de 'lucas' é bloqueado, mesmo com a senha certa", /muitas tentativas/i.test(await loginRes("lucas", "senha123")));
+    const st1 = await thr.lockoutStatus(db, ["lucas", "chefe"]);
+    check("T37b a tela de usuários enxerga o bloqueio", st1.get("lucas")?.blocked === true && !st1.get("chefe"), JSON.stringify([...st1]));
+    check("T37c operador NÃO desbloqueia", !(await run(op1.token, () => usersA.unlockUserAction(lucas.id))).ok && /muitas tentativas/i.test(await loginRes("lucas", "senha123")));
+    const un = await run(boss.token, () => usersA.unlockUserAction(lucas.id));
+    check("T37d admin desbloqueia e o login funciona na hora", un.ok && (await loginRes("lucas", "senha123")) === "REDIRECT:/");
+    const st2 = await thr.lockoutStatus(db, ["lucas"]);
+    check("T37e depois do desbloqueio a tela mostra 0 falhas", (st2.get("lucas")?.failures ?? 0) === 0 && !st2.get("lucas")?.blocked);
+    check("T37f o histórico NÃO foi apagado (falhas e desbloqueio seguem na auditoria)", (await db.execute<{ f: number; u: number }>(sql`select count(*) filter (where action='LOGIN_FAILED')::int f, count(*) filter (where action='LOGIN_UNLOCK')::int u from audit_logs`).then((r) => r.rows[0])).f >= 6);
+    for (let i = 0; i < 6; i++) await loginRes("lucas", "errada" + i);
+    check("T37g depois de desbloquear, 6 novos erros bloqueiam de novo (contagem recomeça)", /muitas tentativas/i.test(await loginRes("lucas", "senha123")));
+
+    // T38 – recuperação de emergência (linha de comando)
+    await db.update(schema.users).set({ active: false }).where(eq(schema.users.id, lucas.id));
+    const emergency = await db.transaction(async (tx) => {
+      const [u] = await tx.select().from(schema.users).where(eq(schema.users.id, lucas.id));
+      return rec2.applyTempPassword(tx, u, null);
+    });
+    await db.update(schema.users).set({ active: true }).where(eq(schema.users.id, lucas.id));
+    check("T38 comando de emergência: gera senha temporária, limpa o bloqueio e derruba sessões", /^\w{4}-\w{4}-\w{4}$/.test(emergency) && (await loginRes("lucas", emergency)) === "REDIRECT:/trocar-senha");
+
+    // T39 – tela de auditoria
+    await db.execute(sql`delete from audit_logs where action='SALE_CANCEL' and details->>'reason' like '%onerror%'`);
+    await db.insert(schema.auditLogs).values({ userId: boss.id, action: "SALE_CANCEL", entity: "sale", entityId: "x", details: { number: 7, reason: "<img src=x onerror=alert(1)>" } });
+    const rendA = async (user: { token: string }, sp: Record<string, string | string[]> = {}) => {
+      const { renderToStaticMarkup } = await import("react-dom/server");
+      const page = (await import("../src/app/(app)/auditoria/page")).default;
+      return renderToStaticMarkup((await run(user.token, () => page({ searchParams: Promise.resolve(sp) }))) as never);
+    };
+    const full = await rendA(boss);
+    check("T39 auditoria mostra ações com rótulos legíveis", full.includes("Falha de login") && full.includes("Venda") && full.includes("Cancelou venda"));
+    check("T39b HTML malicioso nos detalhes aparece ESCAPADO (sem XSS)", !full.includes("<img src=x") && full.includes("&lt;img src=x"));
+    check("T39c senhas nunca aparecem na tela de auditoria", !full.includes(temp) && !full.includes("NovaSenha#2026") && !full.includes("$2a$") && !full.includes("$2b$"));
+    const onlyUnlock = await rendA(boss, { acao: "LOGIN_UNLOCK" });
+    check("T39d filtro por ação mostra só essa ação (o texto do XSS some; o desbloqueio aparece)", !onlyUnlock.includes("&lt;img src=x") && onlyUnlock.includes("liberado"));
+    const onlyLucas = await rendA(boss, { q: "lucas" });
+    check("T39e busca por texto filtra as linhas", onlyLucas.includes("lucas") && !onlyLucas.includes("&lt;img src=x"));
+    let crash = "";
+    try { await rendA(boss, { q: ["a", "b"], acao: "NAO_EXISTE", usuario: "xx", de: "2026-13-45", ate: "lixo", page: "99999999999" }); await rendA(boss, { usuario: "none", q: "%_" }); } catch (e) { crash = String((e as Error).message); }
+    check("T39f parâmetros maliciosos não derrubam a tela", !crash, crash.slice(0, 80));
+    check("T39g operador e gerente NÃO abrem a auditoria", /REDIRECT/.test(await redirectOf(() => rendA(op1))) && /REDIRECT/.test(await redirectOf(() => rendA(mgr))));
+    const rep = await REPORTS.auditoria.build({ id: boss.id, name: "c", username: "c", role: "ADMIN", permissions: [], mustChangePassword: false }, () => undefined);
+    check("T39h exportação de auditoria monta a planilha", rep.rows.length > 0 && rep.columns.length === 4, `${rep.rows.length} linhas`);
+    const { NextRequest } = await import("next/server");
+    const exportRoute = await import("../src/app/(app)/exportar/[tipo]/route");
+    const ex = (tok: string) => run(tok, () => exportRoute.GET(new NextRequest("http://x/exportar/auditoria?formato=csv"), { params: Promise.resolve({ tipo: "auditoria" }) }));
+    check("T39i exportar auditoria: admin 200, operador e gerente 403", (await ex(boss.token)).status === 200 && (await ex(op1.token)).status === 403 && (await ex(mgr.token)).status === 403);
   }
 
   const failed = results.filter((r) => !r.ok);

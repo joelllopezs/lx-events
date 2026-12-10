@@ -52,6 +52,7 @@ export function effectivePermissions(role: Role, custom?: string[] | null, canGi
   return base;
 }
 
-export function can(user: { role: Role; permissions: string[] }, perm: Permission): boolean {
+export function can(user: { role: Role; permissions: string[]; mustChangePassword?: boolean }, perm: Permission): boolean {
+  if (user.mustChangePassword) return false; // senha temporária: nada funciona até trocar a senha
   return user.role === "ADMIN" || user.permissions.includes(perm);
 }

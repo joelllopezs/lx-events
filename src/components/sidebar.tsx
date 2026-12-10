@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LogOut, Menu, X } from "lucide-react";
+import { KeyRound, LogOut, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/login/actions";
 import { ROLE_LABELS, type Role } from "@/lib/permissions";
@@ -57,6 +57,9 @@ export function Sidebar({ name, role, hrefs }: Props) {
       <div className="border-t border-stone-200 p-4">
         <p className="truncate text-sm font-medium">{name}</p>
         <p className="mb-3 text-xs text-stone-500">{ROLE_LABELS[role]}</p>
+        <Link href="/trocar-senha" className="btn-ghost w-full">
+          <KeyRound className="h-4 w-4" /> Alterar senha
+        </Link>
         <form action={logoutAction}>
           <button className="btn-ghost w-full" type="submit">
             <LogOut className="h-4 w-4" /> Sair

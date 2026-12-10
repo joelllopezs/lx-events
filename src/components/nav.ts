@@ -1,6 +1,6 @@
 import {
   Coffee, Gift, LayoutDashboard, Package, Boxes, FileUp, ArrowLeftRight,
-  Wallet, BarChart3, Users, Settings, Receipt, ClipboardList, type LucideIcon,
+  Wallet, BarChart3, Users, Settings, Receipt, ClipboardList, ScrollText, type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "@/lib/permissions";
 
@@ -21,10 +21,12 @@ export const NAV: NavItem[] = [
   { href: "/caixa", label: "Controle de Caixa", icon: Wallet, perm: "caixa", ready: true },
   { href: "/relatorios", label: "Relatórios", icon: BarChart3, perm: "admin", ready: false },
   { href: "/usuarios", label: "Usuários", icon: Users, perm: "admin", ready: true },
+  { href: "/auditoria", label: "Auditoria", icon: ScrollText, perm: "admin", ready: true },
   { href: "/configuracoes", label: "Configurações", icon: Settings, perm: "configuracoes", ready: true },
 ];
 
 /** `tabs`: o recurso de comandas está ligado nas Configurações? (sem isso o item some do menu) */
-export function navFor(user: { role: string; permissions: string[] }, opts: { tabs?: boolean } = {}) {
+export function navFor(user: { role: string; permissions: string[]; mustChangePassword?: boolean }, opts: { tabs?: boolean } = {}) {
+  if (user.mustChangePassword) return [];
   return NAV.filter((i) => (i.href !== "/comandas" || opts.tabs === true) && i.ready && (i.perm === "admin" ? user.role === "ADMIN" : user.role === "ADMIN" || user.permissions.includes(i.perm)));
 }

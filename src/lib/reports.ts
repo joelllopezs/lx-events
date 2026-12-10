@@ -3,6 +3,8 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Table } from "./export";
 import { MOVEMENT_LABELS, paymentLabel, saleCode } from "./labels";
+import { auditWhere } from "./audit-filters";
+import { AUDIT_ACTIONS, describeAudit } from "./audit-labels";
 import { bonusWhere, movementsWhere, productsWhere, salesWhere, stockWhere } from "./report-filters";
 import { round } from "./num";
 import type { CashSummary } from "./cash";
@@ -16,7 +18,8 @@ type Q = (key: string) => string | undefined;
 
 export type ReportDef = {
   label: string;
-  perm: Permission;
+  /** "admin" = só administrador (relatórios sensíveis, como a auditoria) */
+  perm: Permission | "admin";
   build: (user: SessionUser, q: Q) => Promise<Table>;
 };
 
@@ -227,6 +230,27 @@ export const REPORTS: Record<string, ReportDef> = {
           m.createdAt, product, sku, MOVEMENT_LABELS[m.movementType], n(m.quantity),
           n(m.previousBalance), n(m.newBalance), u ?? "—", m.notes,
         ]),
+      };
+    },
+  },
+
+  /* ---------- Auditoria (somente administrador) ---------- */
+  auditoria: {
+    label: "Auditoria",
+    perm: "admin",
+    async build(_user, q) {
+      const A = schema.auditLogs;
+      const rows = await db
+        .select({ a: A, user: schema.users.name })
+        .from(A)
+        .leftJoin(schema.users, eq(A.userId, schema.users.id))
+        .where(auditWhere({ de: q("de"), ate: q("ate"), acao: q("acao"), usuario: q("usuario"), q: q("q") }))
+        .orderBy(desc(A.createdAt), desc(A.id))
+        .limit(MAX_ROWS);
+      return {
+        name: "Auditoria",
+        columns: [{ h: "Data", t: "date" }, { h: "Usuário", w: 24 }, { h: "Ação", w: 30 }, { h: "Detalhes", w: 70 }],
+        rows: rows.map(({ a, user: u }) => [a.createdAt, u ?? "—", AUDIT_ACTIONS[a.action]?.label ?? a.action, describeAudit(a.action, a.entityId, a.details)]),
       };
     },
   },

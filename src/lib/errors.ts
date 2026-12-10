@@ -1,3 +1,5 @@
+import { reportError } from "./monitoring";
+
 export class AppError extends Error {}
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
@@ -9,6 +11,6 @@ export function fail(e: unknown): { ok: false; error: string } {
   if (code === "22P02") return { ok: false, error: "Valor inválido." };
   if (code === "40P01" || code === "40001") return { ok: false, error: "O sistema estava ocupado. Tente novamente." };
   if (code === "23505") return { ok: false, error: "Já existe um registro com esse valor (nome ou código duplicado)." };
-  console.error(e);
+  reportError(e, { origem: "acao" });
   return { ok: false, error: "Erro inesperado. Tente novamente." };
 }

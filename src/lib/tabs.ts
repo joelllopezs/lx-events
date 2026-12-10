@@ -25,6 +25,7 @@ export async function getTabSettings(): Promise<TabSettings> {
 
 /** Exige o recurso ligado + permissão "comandas". Usado por telas e ações. */
 export async function assertTabsAccess(user: SessionUser): Promise<TabSettings> {
+  if (user.mustChangePassword) throw new AppError("Troque sua senha para continuar.");
   if (!can(user, "comandas")) throw new AppError("Você não tem permissão para usar comandas.");
   const s = await getTabSettings();
   if (!s.enabled) throw new AppError("As comandas estão desativadas. Peça ao administrador para ativar em Configurações.");

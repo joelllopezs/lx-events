@@ -12,6 +12,8 @@ export type SessionUser = {
   username: string;
   role: Role;
   permissions: string[];
+  /** Senha temporária: só pode trocar a senha até concluir (todas as outras permissões ficam bloqueadas). */
+  mustChangePassword: boolean;
 };
 
 function key() {
@@ -21,19 +23,19 @@ function key() {
 }
 
 // O token guarda só o id: papel e permissões vêm do banco, então mudanças valem na hora.
-export async function signSession(userId: string) {
+export async function signSession(userId: string, issuedAt?: number) {
   return new SignJWT({ id: userId })
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
+    .setIssuedAt(issuedAt)
     .setExpirationTime(`${SESSION_HOURS}h`)
     .sign(key());
 }
 
-export async function verifySession(token?: string): Promise<{ id: string } | null> {
+export async function verifySession(token?: string): Promise<{ id: string; iat: number } | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
-    return typeof payload.id === "string" ? { id: payload.id } : null;
+    return typeof payload.id === "string" ? { id: payload.id, iat: typeof payload.iat === "number" ? payload.iat : 0 } : null;
   } catch {
     return null;
   }

@@ -9,6 +9,8 @@ import { audit } from "@/lib/audit";
 import { fail, AppError, type ActionResult } from "@/lib/errors";
 import { adminOrThrow } from "@/lib/guard";
 import { isPermission } from "@/lib/permissions";
+import { unlockUser } from "@/lib/login-throttle";
+import { applyTempPassword } from "@/lib/admin-recovery";
 
 const userSchema = z.object({
   id: z.string().uuid().optional(),
@@ -44,7 +46,7 @@ export async function saveUserAction(input: unknown): Promise<ActionResult> {
         .insert(schema.users)
         .values({
           name: d.name, username: d.username, role: d.role, permissions,
-          canGiveBonus: false, active: d.active, passwordHash: await bcrypt.hash(password, 10),
+          canGiveBonus: false, active: d.active, passwordHash: await bcrypt.hash(password, 10), mustChangePassword: true,
         })
         .returning({ id: schema.users.id });
       await audit(me.id, "USER_CREATE", "user", u.id, { username: d.username, role: d.role });
@@ -63,11 +65,50 @@ export async function saveUserAction(input: unknown): Promise<ActionResult> {
           name: d.name, username: d.username, role: d.role, permissions, active: d.active,
           // a coluna antiga deixa de ser usada quando há perfil/lista definidos aqui
           canGiveBonus: false,
-          ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}),
+          // senha definida por administrador = temporária: troca obrigatória e derruba sessões antigas
+          ...(password ? { passwordHash: await bcrypt.hash(password, 10), mustChangePassword: true, passwordChangedAt: new Date() } : {}),
         })
         .where(eq(schema.users.id, d.id));
       await audit(me.id, "USER_UPDATE", "user", d.id, { role: d.role, active: d.active, passwordChanged: !!password });
     }
+    revalidatePath("/usuarios");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Gera uma senha temporária (mostrada UMA vez ao administrador). O usuário é obrigado a trocá-la ao entrar. */
+export async function resetPasswordAction(userId: string): Promise<ActionResult<{ password: string; username: string }>> {
+  try {
+    const me = await adminOrThrow();
+    const id = z.string().uuid().safeParse(userId);
+    if (!id.success) throw new AppError("Usuário inválido.");
+    if (id.data === me.id) throw new AppError('Para trocar a sua própria senha use "Alterar senha" no menu.');
+    const [target] = await db.select().from(schema.users).where(eq(schema.users.id, id.data));
+    if (!target) throw new AppError("Usuário não encontrado.");
+    const password = await db.transaction(async (tx) => {
+      const pw = await applyTempPassword(tx, target, me.id);
+      // A senha NUNCA vai para a auditoria
+      await audit(me.id, "USER_PASSWORD_RESET", "user", target.id, { username: target.username }, tx);
+      return pw;
+    });
+    revalidatePath("/usuarios");
+    return { ok: true, data: { password, username: target.username } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Libera quem foi bloqueado por muitas tentativas de login (sem apagar o histórico). */
+export async function unlockUserAction(userId: string): Promise<ActionResult> {
+  try {
+    const me = await adminOrThrow();
+    const id = z.string().uuid().safeParse(userId);
+    if (!id.success) throw new AppError("Usuário inválido.");
+    const [target] = await db.select().from(schema.users).where(eq(schema.users.id, id.data));
+    if (!target) throw new AppError("Usuário não encontrado.");
+    await unlockUser(db, target.username, me.id);
     revalidatePath("/usuarios");
     return { ok: true };
   } catch (e) {

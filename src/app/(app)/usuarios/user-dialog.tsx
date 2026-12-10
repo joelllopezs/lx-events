@@ -2,12 +2,15 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus } from "lucide-react";
+import { Copy, KeyRound, LockOpen, Pencil, Plus } from "lucide-react";
 import { Modal, toast } from "@/components/ui";
 import { PERMISSIONS, ROLE_DEFAULTS, ROLE_LABELS, type Role } from "@/lib/permissions";
-import { saveUserAction } from "./actions";
+import { resetPasswordAction, saveUserAction, unlockUserAction } from "./actions";
 
-export type UserRow = { id: string; name: string; username: string; role: Role; active: boolean; permissions: string[] | null };
+export type UserRow = {
+  id: string; name: string; username: string; role: Role; active: boolean; permissions: string[] | null;
+  mustChange: boolean; failures: number; blocked: boolean;
+};
 
 const GROUPS = ["Telas", "Dados e ações"] as const;
 
@@ -18,7 +21,30 @@ export function UserDialog({ user, isSelf }: { user?: UserRow; isSelf?: boolean 
   const [custom, setCustom] = useState(user?.permissions !== null && user?.permissions !== undefined);
   const [perms, setPerms] = useState<string[]>(user?.permissions ?? ROLE_DEFAULTS[user?.role ?? "OPERATOR"]);
   const [pending, start] = useTransition();
+  const [temp, setTemp] = useState<{ password: string; username: string } | null>(null);
   const router = useRouter();
+
+  function resetPassword() {
+    if (!user) return;
+    if (!window.confirm(`Gerar uma senha temporária para ${user.name}? A senha atual deixa de valer e ${user.name} será desconectado(a) dos aparelhos.`)) return;
+    setError("");
+    start(async () => {
+      const r = await resetPasswordAction(user.id);
+      if (!r.ok) return setError(r.error);
+      setTemp(r.data!);
+      router.refresh();
+    });
+  }
+  function unlock() {
+    if (!user) return;
+    setError("");
+    start(async () => {
+      const r = await unlockUserAction(user.id);
+      if (!r.ok) return setError(r.error);
+      toast("Usuário desbloqueado.");
+      router.refresh();
+    });
+  }
 
   function changeRole(r: Role) {
     setRole(r);
@@ -58,12 +84,23 @@ export function UserDialog({ user, isSelf }: { user?: UserRow; isSelf?: boolean 
       ) : (
         <button className="btn-primary" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Novo usuário</button>
       )}
-      <Modal open={open} onClose={() => setOpen(false)} title={user ? "Editar usuário" : "Novo usuário"}>
+      <Modal open={open} onClose={() => { setOpen(false); setTemp(null); }} title={temp ? "Senha temporária" : user ? "Editar usuário" : "Novo usuário"}>
+        {temp ? (
+          <div className="space-y-4 text-sm">
+            <p>Passe esta senha para <b>{temp.username}</b>. Ela aparece <b>só agora</b>: se fechar esta tela, será preciso gerar outra.</p>
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-300 bg-stone-50 px-4 py-3">
+              <code className="select-all break-all text-xl font-semibold tracking-wide">{temp.password}</code>
+              <button type="button" className="btn-ghost shrink-0 border border-stone-300" onClick={() => { void navigator.clipboard?.writeText(temp.password); toast("Senha copiada."); }}><Copy className="h-4 w-4" /> Copiar</button>
+            </div>
+            <p className="rounded-lg bg-blue-50 px-3 py-2 text-blue-800">No primeiro acesso a pessoa será obrigada a escolher uma senha nova.</p>
+            <div className="flex justify-end"><button className="btn-primary" onClick={() => { setOpen(false); setTemp(null); }}>Concluir</button></div>
+          </div>
+        ) : (
         <form onSubmit={submit} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2"><label className="label" htmlFor="u-name">Nome</label><input id="u-name" name="name" className="input" defaultValue={user?.name} required /></div>
             <div><label className="label" htmlFor="u-user">Usuário (login)</label><input id="u-user" name="username" className="input" defaultValue={user?.username} autoCapitalize="none" autoComplete="off" required /></div>
-            <div><label className="label" htmlFor="u-pass">{user ? "Nova senha (opcional)" : "Senha"}</label><input id="u-pass" name="password" type="password" className="input" autoComplete="new-password" minLength={8} required={!user} placeholder={user ? "Deixe em branco para manter" : "Mínimo 8 caracteres"} /></div>
+            <div><label className="label" htmlFor="u-pass">{user ? "Nova senha (opcional)" : "Senha"}</label><input id="u-pass" name="password" type="password" className="input" autoComplete="new-password" minLength={8} required={!user} placeholder={user ? "Deixe em branco para manter" : "Mínimo 8 caracteres"} /><p className="mt-1 text-xs text-stone-500">Senha definida aqui é temporária: a pessoa troca no primeiro acesso.</p></div>
           </div>
 
           <div>
@@ -107,11 +144,22 @@ export function UserDialog({ user, isSelf }: { user?: UserRow; isSelf?: boolean 
           </label>
 
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          {user && !isSelf && (
+            <div className="space-y-2 rounded-lg border border-stone-200 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Acesso</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn-ghost border border-stone-300" disabled={pending} onClick={resetPassword}><KeyRound className="h-4 w-4" /> Redefinir senha</button>
+                {(user.blocked || user.failures > 0) && <button type="button" className="btn-ghost border border-stone-300" disabled={pending} onClick={unlock}><LockOpen className="h-4 w-4" /> Desbloquear{user.blocked ? "" : ` (${user.failures} falha${user.failures > 1 ? "s" : ""})`}</button>}
+              </div>
+              {user.mustChange && <p className="text-xs text-blue-800">Esta pessoa ainda não trocou a senha temporária.</p>}
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancelar</button>
             <button className="btn-primary" disabled={pending}>{pending ? "Salvando..." : "Salvar"}</button>
           </div>
         </form>
+        )}
       </Modal>
     </>
   );

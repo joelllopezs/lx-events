@@ -10,32 +10,43 @@ import { SESSION_COOKIE, SESSION_HOURS, signSession, verifySession, type Session
 
 // Uma consulta por requisição. Usuário removido/inativo perde o acesso imediatamente,
 // e mudanças de perfil/permissões valem sem precisar sair e entrar de novo.
-const loadUser = cache(async (id: string): Promise<SessionUser | null> => {
+const loadUser = cache(async (id: string, iat: number): Promise<SessionUser | null> => {
   const [u] = await db.select().from(schema.users).where(eq(schema.users.id, id));
   if (!u || !u.active) return null;
+  // Trocar/redefinir a senha derruba as sessões emitidas antes (inclusive a de quem tivesse roubado o cookie)
+  if (u.passwordChangedAt && iat < Math.floor(u.passwordChangedAt.getTime() / 1000)) return null;
   return {
     id: u.id,
     name: u.name,
     username: u.username,
     role: u.role,
     permissions: effectivePermissions(u.role, u.permissions, u.canGiveBonus),
+    mustChangePassword: u.mustChangePassword,
   };
 });
 
 export async function getSession(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = await verifySession(store.get(SESSION_COOKIE)?.value);
-  return token ? loadUser(token.id) : null;
+  return token ? loadUser(token.id, token.iat) : null;
 }
 
-export async function requireUser(): Promise<SessionUser> {
+/** Só exige estar logado (usada pela própria tela de troca de senha). */
+export async function requireSession(): Promise<SessionUser> {
   const user = await getSession();
   if (!user) redirect("/login");
   return user;
 }
 
+/** Exige login e, se a senha for temporária, leva para a tela de troca antes de qualquer outra coisa. */
+export async function requireUser(): Promise<SessionUser> {
+  const user = await requireSession();
+  if (user.mustChangePassword) redirect("/trocar-senha");
+  return user;
+}
+
 export async function requireAdmin(): Promise<SessionUser> {
-  const user = await requireUser();
+  const user = await requireUser(); // já redireciona quem tem senha temporária
   if (user.role !== "ADMIN") redirect("/");
   return user;
 }
